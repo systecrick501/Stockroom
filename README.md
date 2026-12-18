@@ -28,8 +28,10 @@ Locally the viewer is simulated from `cursor/identity.dev.ts` (an invented admin
 - **Scan**: camera scanning of barcodes and QR codes (needs HTTPS, e.g. the published app), plus manual / USB scanner entry.
   Matches item barcode or SKU, device asset tag or serial; record movements right from the result.
 - **Labels**: QR + Code 128 labels for items and asset tags; Avery 5160 letter sheets or 2.25″×1.25″ label printers.
-  Devices assigned to a customer print **Systec Support** and the existing asset ID, not the customer's name
-  or contact details. An admin can set a phone and/or support email or website under **Settings → Systec
+  Devices assigned to a customer print **Systec Support**, the computer name and the existing asset ID,
+  not the customer's name or contact details. The computer name comes from **Computer name (hostname)**,
+  omitting the DNS suffix and shortening names over 23 characters in the middle. If missing, staff can
+  use **Add computer name** in the preview. An admin can set a phone and/or support email or website under **Settings → Systec
   support contact**. Blank fields are omitted. Both codes still encode only the asset ID; stock items and
   unassigned devices retain their inventory labels.
 - **Customer devices**: asset tags (auto-numbered, configurable prefix), customer, status (active, in repair, in stock,

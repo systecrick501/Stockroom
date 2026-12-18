@@ -105,8 +105,8 @@ export function DeviceForm({
           <input id="serial_number" name="serial_number" className="input font-mono" defaultValue={device?.serial_number} />
         </div>
         <div>
-          <label className="field-label" htmlFor="hostname">Hostname</label>
-          <input id="hostname" name="hostname" className="input font-mono" defaultValue={device?.hostname} placeholder="RBD-FRONT-01" />
+          <label className="field-label" htmlFor="hostname">Computer name (hostname)</label>
+          <input id="hostname" name="hostname" className="input scroll-mt-24 font-mono" defaultValue={device?.hostname} placeholder="RBD-FRONT-01" />
         </div>
         <div>
           <label className="field-label" htmlFor="assigned_to">Assigned to</label>

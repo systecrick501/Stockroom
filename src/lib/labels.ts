@@ -5,6 +5,12 @@ import { text, ValidationError } from "./validate";
 
 export type SupportContact = { phone: string; address: string };
 
+// One line next to the QR code on the narrower roll. Preserve distinguishing number suffixes.
+export function printedHostname(hostname: string): string {
+  const name = hostname.trim().split(".")[0];
+  return name.length > 23 ? `${name.slice(0, 11)}…${name.slice(-11)}` : name;
+}
+
 export async function getSupportContact(): Promise<SupportContact> {
   const rows = await sql<{ key: string; value: string }>(
     "select key, value from app_settings where key in ('support_phone', 'support_address')",

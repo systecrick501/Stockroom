@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateSupportContact } from "../src/lib/labels";
+import { printedHostname, validateSupportContact } from "../src/lib/labels";
 import { ValidationError } from "../src/lib/validate";
+
+test("customer tags use the computer name without a DNS suffix or invented fallback", () => {
+  assert.equal(printedHostname("  RBD-FRONT-01  "), "RBD-FRONT-01");
+  assert.equal(printedHostname("Office-PC-23.internal.example.org"), "Office-PC-23");
+  assert.equal(printedHostname(" "), "");
+});
+
+test("long computer names fit the roll label and keep the distinguishing suffix", () => {
+  const long = "WEST-BUILDING-ACCOUNTS-PAYABLE-01234";
+  assert.equal(printedHostname(long.slice(0, 23)), long.slice(0, 23));
+  assert.equal(printedHostname(long), "WEST-BUILDI…YABLE-01234");
+});
 
 test("Systec contacts allow phone, email or website without any required placeholders", () => {
   for (const [phone, address] of [

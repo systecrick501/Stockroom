@@ -3,9 +3,10 @@ import { PrintButton } from "@/components/print-button";
 import { Card, PageHeader } from "@/components/ui";
 import { hasRole, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { codeSvg, getSupportContact, type SupportContact } from "@/lib/labels";
+import { codeSvg, getSupportContact, printedHostname, type SupportContact } from "@/lib/labels";
 
-type Label = { key: string; code: string; title: string; subtitle: string; caption: string; customerAsset?: boolean };
+type CustomerAsset = { id: number; hostname: string };
+type Label = { key: string; code: string; title: string; subtitle: string; caption: string; customerAsset?: CustomerAsset };
 
 function ids(value: string | string[] | undefined): number[] {
   return [value ?? ""]
@@ -40,8 +41,8 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
         )
       : [],
     deviceIds.length
-      ? sql<{ id: number; asset_tag: string; make: string; model: string; customer_asset: boolean }>(
-          `select id, asset_tag, make, model, customer_id is not null as customer_asset
+      ? sql<{ id: number; asset_tag: string; make: string; model: string; hostname: string; customer_asset: boolean }>(
+          `select id, asset_tag, make, model, hostname, customer_id is not null as customer_asset
            from devices where id = any($1::int[]) order by asset_tag`,
           [deviceIds],
         )
@@ -55,7 +56,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
       code: d.asset_tag,
       title: d.asset_tag,
       subtitle: [d.make, d.model].filter(Boolean).join(" "),
-      customerAsset: d.customer_asset,
+      customerAsset: d.customer_asset ? { id: d.id, hostname: d.hostname.trim() } : undefined,
       caption: "",
     })),
   ].flatMap((l) => Array.from({ length: copies }, (_, n) => ({ ...l, key: `${l.key}-${n}` })));
@@ -115,7 +116,10 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
           const qr = format !== "barcode" ? codeSvg(l.code, "qr") : null;
           const bar = format !== "qr" ? codeSvg(l.code, "barcode") : null;
           if (l.customerAsset && contact) {
-            return <CustomerTag key={l.key} code={l.code} qr={qr} bar={bar} contact={contact} layout={layout} />;
+            return (
+              <CustomerTag key={l.key} code={l.code} asset={l.customerAsset} canEdit={hasRole(viewer, "staff")}
+                qr={qr} bar={bar} contact={contact} layout={layout} />
+            );
           }
           return (
             <div key={l.key} className="label flex items-center gap-3 overflow-hidden rounded-lg border border-dashed border-slate-300 bg-white p-2.5 break-inside-avoid print:gap-2 print:border-transparent print:p-1.5">
@@ -135,14 +139,18 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
   );
 }
 
-function CustomerTag({ code, qr, bar, contact, layout }: {
+function CustomerTag({ code, asset, canEdit, qr, bar, contact, layout }: {
   code: string;
+  asset: CustomerAsset;
+  canEdit: boolean;
   qr: string | null;
   bar: string | null;
   contact: SupportContact;
   layout: keyof typeof PRINT_CSS;
 }) {
   const dimensions = layout === "roll" ? "h-[1.25in] w-[2.25in]" : "h-[1in] w-[2.625in]";
+  const name = printedHostname(asset.hostname);
+  const showDetails = name || bar || contact.phone || contact.address;
   return (
     <div className={`label ${dimensions} flex max-w-full flex-col break-inside-avoid rounded-md border border-dashed border-slate-300 bg-white px-2 py-1 text-black print:border-transparent`}>
       <div className="flex items-center justify-between gap-2 border-b border-black pb-0.5 leading-none">
@@ -153,9 +161,18 @@ function CustomerTag({ code, qr, bar, contact, layout }: {
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center gap-2 pt-1">
         {qr && <div className="size-[0.6in] shrink-0 [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />}
-        {(bar || contact.phone || contact.address) && (
-          <div className="min-w-0 flex-1 space-y-0.5 text-center leading-tight">
-            {contact.phone && <div className="font-mono text-[11px] font-bold">{contact.phone}</div>}
+        {(showDetails || canEdit) && (
+          <div className={`min-w-0 flex-1 space-y-0.5 text-center leading-none ${showDetails ? "" : "no-print"}`}>
+            {name ? (
+              <div title={asset.hostname} className={`font-mono font-bold ${name.length > 18 ? "text-[9px]" : "text-[11px]"}`}>
+                {name}
+              </div>
+            ) : canEdit && (
+              <Link href={`/devices/${asset.id}/edit#hostname`} className="no-print block text-[10px] font-medium text-indigo-700 underline">
+                Add computer name
+              </Link>
+            )}
+            {contact.phone && <div className="font-mono text-[10px]">{contact.phone}</div>}
             {contact.address && (
               <div className="font-mono text-[9px] [overflow-wrap:anywhere]">{contact.address}</div>
             )}
