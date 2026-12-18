@@ -1,0 +1,125 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { api, formValues } from "./api";
+
+type Option = { id: number; name: string };
+type Item = {
+  id: number;
+  sku: string;
+  name: string;
+  description: string;
+  category_id: number | null;
+  location_id: number | null;
+  reorder_threshold: number;
+  reorder_quantity: number;
+  unit_cost: number;
+  barcode: string | null;
+  supplier: string;
+  halo_item_id: number | null;
+};
+
+export function ItemForm({
+  item,
+  categories,
+  locations,
+  initialBarcode,
+}: {
+  item?: Item;
+  categories: Option[];
+  locations: Option[];
+  initialBarcode?: string;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const values = formValues(e.currentTarget);
+      if (item) {
+        await api(`/api/items/${item.id}`, "PATCH", values);
+        router.push(`/items/${item.id}`);
+      } else {
+        const { id } = await api<{ id: number }>("/api/items", "POST", values);
+        router.push(`/items/${id}`);
+      }
+      router.refresh();
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <label className="field-label" htmlFor="name">Name</label>
+          <input id="name" name="name" required className="input" defaultValue={item?.name} placeholder="e.g. Ubiquiti U6 Pro Access Point" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="sku">SKU</label>
+          <input id="sku" name="sku" required className="input font-mono uppercase" defaultValue={item?.sku} placeholder="NET-U6-PRO" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="barcode">Barcode / UPC</label>
+          <input id="barcode" name="barcode" className="input font-mono" defaultValue={item?.barcode ?? initialBarcode ?? ""} placeholder="Scan or type; leave blank to use the SKU" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="category_id">Category</label>
+          <select id="category_id" name="category_id" className="input" defaultValue={item?.category_id ?? ""}>
+            <option value="">Uncategorised</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="location_id">Location</label>
+          <select id="location_id" name="location_id" className="input" defaultValue={item?.location_id ?? ""}>
+            <option value="">No location</option>
+            {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </div>
+        {!item && (
+          <div>
+            <label className="field-label" htmlFor="quantity">Starting quantity</label>
+            <input id="quantity" name="quantity" type="number" min={0} className="input" defaultValue={0} />
+          </div>
+        )}
+        <div>
+          <label className="field-label" htmlFor="unit_cost">Unit cost (USD)</label>
+          <input id="unit_cost" name="unit_cost" inputMode="decimal" className="input" defaultValue={item?.unit_cost ?? ""} placeholder="0.00" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="reorder_threshold">Low-stock alert at or below</label>
+          <input id="reorder_threshold" name="reorder_threshold" type="number" min={0} className="input" defaultValue={item?.reorder_threshold ?? 2} />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="reorder_quantity">Usual reorder quantity</label>
+          <input id="reorder_quantity" name="reorder_quantity" type="number" min={0} className="input" defaultValue={item?.reorder_quantity ?? 5} />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="supplier">Supplier</label>
+          <input id="supplier" name="supplier" className="input" defaultValue={item?.supplier} placeholder="Ingram Micro, CDW…" />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="halo_item_id">Halo item ID (optional)</label>
+          <input id="halo_item_id" name="halo_item_id" type="number" min={1} className="input" defaultValue={item?.halo_item_id ?? ""} placeholder="Links to the HaloPSA product" />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="field-label" htmlFor="description">Description / notes</label>
+          <textarea id="description" name="description" rows={3} className="input" defaultValue={item?.description} />
+        </div>
+      </div>
+      {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+      <div className="flex gap-2">
+        <button className="btn-primary" disabled={saving}>{saving ? "Saving…" : item ? "Save changes" : "Create item"}</button>
+        <button type="button" className="btn-secondary" onClick={() => router.back()}>Cancel</button>
+      </div>
+    </form>
+  );
+}

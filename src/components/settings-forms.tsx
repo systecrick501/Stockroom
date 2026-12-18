@@ -1,0 +1,236 @@
+"use client";
+
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { api } from "./api";
+
+export function RoleSelect({ userId, role, disabled }: { userId: number; role: string; disabled?: boolean }) {
+  const router = useRouter();
+  const [value, setValue] = useState(role);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div>
+      <select
+        aria-label="Role"
+        className="input w-36 py-1.5"
+        value={value}
+        disabled={disabled}
+        onChange={async (e) => {
+          const next = e.target.value;
+          const prev = value;
+          setValue(next);
+          setError(null);
+          try {
+            await api(`/api/users/${userId}`, "PATCH", { role: next });
+            router.refresh();
+          } catch (err) {
+            setValue(prev);
+            setError((err as Error).message);
+          }
+        }}
+      >
+        <option value="admin">Admin</option>
+        <option value="staff">Staff</option>
+        <option value="viewer">Read-only</option>
+      </select>
+      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
+    </div>
+  );
+}
+
+export function TaxonomyManager({
+  kind,
+  rows,
+  canEdit,
+}: {
+  kind: "category" | "location";
+  rows: { id: number; name: string; count: number }[];
+  canEdit: boolean;
+}) {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(method: string, body: Record<string, unknown>) {
+    setError(null);
+    try {
+      await api("/api/taxonomy", method, { kind, ...body });
+      router.refresh();
+      return true;
+    } catch (err) {
+      setError((err as Error).message);
+      return false;
+    }
+  }
+
+  return (
+    <div>
+      <ul className="divide-y divide-slate-100">
+        {rows.map((r) => (
+          <li key={r.id} className="flex items-center gap-2 py-2">
+            <span className="flex-1 text-sm">{r.name}</span>
+            <span className="text-xs text-slate-400">{r.count} item{r.count === 1 ? "" : "s"}</span>
+            {canEdit && (
+              <>
+                <button
+                  className="btn-ghost p-1.5"
+                  aria-label={`Rename ${r.name}`}
+                  onClick={() => {
+                    const next = prompt(`Rename ${kind}`, r.name);
+                    if (next && next.trim() && next !== r.name) void run("PATCH", { id: r.id, name: next });
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  className="btn-ghost p-1.5 text-rose-500"
+                  aria-label={`Delete ${r.name}`}
+                  onClick={() => {
+                    if (confirm(`Delete ${r.name}?`)) void run("DELETE", { id: r.id });
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <form
+          className="mt-3 flex gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await run("POST", { name })) setName("");
+          }}
+        >
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={`New ${kind}`} required />
+          <button className="btn-secondary"><Plus className="h-4 w-4" /> Add</button>
+        </form>
+      )}
+      {error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+    </div>
+  );
+}
+
+export function PrefixForm({ prefix, next, canEdit }: { prefix: string; next: string; canEdit: boolean }) {
+  const router = useRouter();
+  const [value, setValue] = useState(prefix);
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <form
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        try {
+          await api("/api/settings", "PATCH", { asset_tag_prefix: value });
+          setMsg("Saved");
+          router.refresh();
+        } catch (err) {
+          setMsg((err as Error).message);
+        }
+      }}
+    >
+      <div>
+        <label className="field-label" htmlFor="prefix">Asset tag prefix</label>
+        <input id="prefix" className="input w-32 font-mono uppercase" value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit} />
+      </div>
+      <div className="pb-2 text-sm text-slate-500">Next tag: <span className="font-mono text-slate-800">{next}</span></div>
+      {canEdit && <button className="btn-secondary">Save</button>}
+      {msg && <span className="pb-2 text-sm text-slate-500">{msg}</span>}
+    </form>
+  );
+}
+
+type Result = Record<string, number>;
+
+const INTEGRATIONS = {
+  halo: {
+    syncLabel: "Sync clients & assets now",
+    tested: (r: Result) => `Connected. Halo reports ${r.clientCount} clients.`,
+    synced: (r: Result) =>
+      `Sync complete: ${r.clientsCreated} new / ${r.clientsUpdated} updated customers, ${r.assetsCreated} new / ${r.assetsUpdated} updated devices.`,
+  },
+  ninja: {
+    syncLabel: "Sync organizations & devices now",
+    tested: (r: Result) => `Connected. NinjaOne returned ${r.organizationCount} organizations.`,
+    synced: (r: Result) =>
+      `Sync complete: ${r.orgsCreated} new / ${r.orgsUpdated} updated customers, ${r.devicesCreated} new / ${r.devicesUpdated} updated devices, ${r.tagsWritten} asset tags written${r.tagErrors ? `, ${r.tagErrors} tag writes failed (see below)` : ""}.`,
+  },
+} as const;
+
+export function IntegrationActions({
+  kind,
+  configured,
+  canEdit,
+}: {
+  kind: keyof typeof INTEGRATIONS;
+  configured: boolean;
+  canEdit: boolean;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<"test" | "sync" | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const copy = INTEGRATIONS[kind];
+
+  async function run(action: "test" | "sync") {
+    setBusy(action);
+    setMsg(null);
+    try {
+      const r = await api<Result>(`/api/${kind}/${action}`, "POST");
+      setMsg({ ok: !(r.tagErrors > 0), text: action === "test" ? copy.tested(r) : copy.synced(r) });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    } finally {
+      router.refresh();
+      setBusy(null);
+    }
+  }
+
+  const disabled = !configured || !canEdit || busy !== null;
+  return (
+    <div>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-secondary" disabled={disabled} onClick={() => run("test")}>
+          {busy === "test" ? "Testing…" : "Test connection"}
+        </button>
+        <button className="btn-primary" disabled={disabled} onClick={() => run("sync")}>
+          {busy === "sync" ? "Syncing…" : copy.syncLabel}
+        </button>
+      </div>
+      {!canEdit && configured && <p className="mt-2 text-xs text-slate-500">Only admins can run a sync.</p>}
+      {msg && (
+        <p className={`mt-3 rounded-lg px-3 py-2 text-sm ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{msg.text}</p>
+      )}
+    </div>
+  );
+}
+
+export function NinjaFieldForm({ field, canEdit }: { field: string; canEdit: boolean }) {
+  const router = useRouter();
+  const [value, setValue] = useState(field);
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <form
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        try {
+          await api("/api/settings", "PATCH", { ninja_asset_tag_field: value });
+          setMsg(value === field ? "Saved" : "Saved. Tags will be written to the new field on the next sync.");
+          router.refresh();
+        } catch (err) {
+          setMsg((err as Error).message);
+        }
+      }}
+    >
+      <div>
+        <label className="field-label" htmlFor="ninja-field">Asset tag custom field (API name)</label>
+        <input id="ninja-field" className="input w-56 font-mono" value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit} />
+      </div>
+      {canEdit && <button className="btn-secondary">Save</button>}
+      {msg && <span className="pb-2 text-sm text-slate-500">{msg}</span>}
+    </form>
+  );
+}

@@ -1,103 +1,174 @@
-import Image from "next/image";
+import { AlertTriangle, Boxes, DollarSign, Laptop, Wrench } from "lucide-react";
+import Link from "next/link";
+import { Badge, Card, EmptyState, PageHeader, Stat, StockBadge } from "@/components/ui";
+import { MovementBadge } from "@/components/movement-badge";
+import { hasRole, pageViewer } from "@/lib/auth";
+import { formatMoney, relativeTime, signed } from "@/lib/format";
+import { dashboardStats, listDevices, listMovements, lowStockItems, movementTrend } from "@/lib/queries";
 
-export default function Home() {
+export default async function DashboardPage() {
+  const viewer = await pageViewer();
+  const [stats, low, recent, trend, repairs] = await Promise.all([
+    dashboardStats(),
+    lowStockItems(),
+    listMovements({ limit: 8 }),
+    movementTrend(14),
+    listDevices({ status: "in_repair" }),
+  ]);
+  const peak = Math.max(1, ...trend.map((d) => Math.max(d.stock_in, d.stock_out)));
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <>
+      <PageHeader
+        title="Dashboard"
+        description={`Welcome back, ${viewer.name.split(" ")[0]}. Here's what needs attention.`}
+        actions={
+          hasRole(viewer, "staff") && (
+            <>
+              <Link href="/scan" className="btn-secondary">Scan</Link>
+              <Link href="/items/new" className="btn-primary">Add item</Link>
+            </>
+          )
+        }
+      />
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat label="Items tracked" value={stats.item_count} hint={`${stats.unit_count} units on hand`} icon={<Boxes className="h-4 w-4" />} href="/items" />
+        <Stat label="Stock value" value={formatMoney(stats.stock_value)} hint="At unit cost" icon={<DollarSign className="h-4 w-4" />} href="/reports" />
+        <Stat
+          label="Low stock"
+          value={stats.low_count}
+          hint={stats.out_count > 0 ? `${stats.out_count} out of stock` : "All above zero"}
+          tone={stats.out_count > 0 ? "red" : stats.low_count > 0 ? "amber" : "slate"}
+          icon={<AlertTriangle className="h-4 w-4" />}
+          href="/items?low=1"
+        />
+        <Stat
+          label="Customer devices"
+          value={stats.device_count}
+          hint={`${stats.repair_count} in repair · ${stats.customer_count} customers`}
+          icon={<Laptop className="h-4 w-4" />}
+          href="/devices"
+        />
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <Card
+          className="lg:col-span-2"
+          padded={false}
+          title={<span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-amber-500" /> Low-stock alerts</span>}
+          actions={<Link href="/reports" className="text-xs font-medium text-indigo-600 hover:underline">Export reorder list</Link>}
         >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+          {low.length === 0 ? (
+            <EmptyState title="Everything is above its reorder threshold" />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>Location</th>
+                    <th className="text-right">On hand</th>
+                    <th className="text-right">Reorder at</th>
+                    <th className="text-right">Suggested order</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {low.slice(0, 10).map((item) => (
+                    <tr key={item.id}>
+                      <td>
+                        <Link href={`/items/${item.id}`} className="font-medium text-slate-900 hover:text-indigo-600">{item.name}</Link>
+                        <div className="font-mono text-xs text-slate-500">{item.sku}</div>
+                      </td>
+                      <td className="text-slate-600">{item.location ?? "—"}</td>
+                      <td className="text-right font-semibold tabular-nums">{item.quantity}</td>
+                      <td className="text-right tabular-nums text-slate-600">{item.reorder_threshold}</td>
+                      <td className="text-right tabular-nums text-slate-600">
+                        {Math.max(item.reorder_quantity, item.reorder_threshold - item.quantity + 1)}
+                      </td>
+                      <td className="text-right"><StockBadge quantity={item.quantity} threshold={item.reorder_threshold} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {low.length > 10 && (
+                <div className="border-t border-slate-100 px-5 py-3 text-sm">
+                  <Link href="/items?low=1" className="text-indigo-600 hover:underline">View all {low.length} low-stock items</Link>
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
+
+        <Card title="Stock flow · last 14 days">
+          <div className="flex h-40 items-end gap-1.5">
+            {trend.map((d) => (
+              <div key={d.day} className="group relative flex flex-1 flex-col justify-end gap-0.5" title={`${d.day}: +${d.stock_in} / −${d.stock_out}`}>
+                <div className="rounded-sm bg-emerald-400" style={{ height: `${(d.stock_in / peak) * 70}px` }} />
+                <div className="rounded-sm bg-indigo-400" style={{ height: `${(d.stock_out / peak) * 70}px` }} />
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex gap-4 text-xs text-slate-500">
+            <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-emerald-400" /> In</span>
+            <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-indigo-400" /> Out</span>
+            <span className="ml-auto">{stats.moves_7d} movements this week</span>
+          </div>
+        </Card>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <Card
+          className="lg:col-span-2"
+          padded={false}
+          title="Recent stock movements"
+          actions={<Link href="/movements" className="text-xs font-medium text-indigo-600 hover:underline">View all</Link>}
         >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+          <ul className="divide-y divide-slate-100">
+            {recent.map((m) => (
+              <li key={m.id} className="flex items-center gap-4 px-5 py-3">
+                <MovementBadge type={m.movement_type} />
+                <div className="min-w-0 flex-1">
+                  <Link href={`/items/${m.item_id}`} className="truncate text-sm font-medium hover:text-indigo-600">{m.item_name}</Link>
+                  <div className="truncate text-xs text-slate-500">
+                    {m.reason || "No reason given"}
+                    {m.customer_name && ` · ${m.customer_name}`} · {m.user_name}
+                  </div>
+                </div>
+                <div className={`text-sm font-semibold tabular-nums ${m.quantity_change > 0 ? "text-emerald-600" : "text-slate-700"}`}>
+                  {signed(m.quantity_change)}
+                </div>
+                <div className="w-16 text-right text-xs text-slate-400">{relativeTime(m.created_at)}</div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        <Card
+          padded={false}
+          title={<span className="flex items-center gap-2"><Wrench className="h-4 w-4 text-slate-400" /> On the bench</span>}
+          actions={<Link href="/devices?status=in_repair" className="text-xs font-medium text-indigo-600 hover:underline">All</Link>}
         >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+          {repairs.length === 0 ? (
+            <EmptyState title="No customer devices in repair" />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {repairs.map((d) => (
+                <li key={d.id} className="px-5 py-3">
+                  <Link href={`/devices/${d.id}`} className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-medium">{d.asset_tag}</span>
+                    <Badge tone="amber">In repair</Badge>
+                  </Link>
+                  <div className="mt-0.5 text-xs text-slate-500">
+                    {d.make} {d.model} · {d.customer_name ?? "Unassigned"}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </>
   );
 }

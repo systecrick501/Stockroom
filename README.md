@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Stockroom – inventory & customer asset tracking
 
-## Getting Started
+Inventory system for an IT / MSP shop: stock items, low-stock alerts, a full stock movement log, barcode/QR
+scanning and labels, customer device asset tags, reports with CSV export, and HaloPSA + NinjaOne integrations.
 
-First, run the development server:
+Stack: Next.js 15 (App Router, TypeScript), Tailwind CSS 4, Postgres (PGlite locally), `bwip-js` for labels,
+`@zxing/browser` for camera scanning. Sign-in is Grok Build's app sign-in; roles are managed in the app.
+
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000, uses an embedded PGlite database in .pglite/
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Migrations in `migrations/` run automatically (locally on first query, in production during `npm run build`).
+`002_seed_demo.sql` loads demo data. Delete `.pglite/` to reset local data.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Locally the viewer is simulated from `cursor/identity.dev.ts` (an invented admin). Never edit `cursor/identity.ts`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Features
 
-## Learn More
+- **Items**: SKU, barcode, category, location, quantity, reorder threshold/quantity, cost, supplier, archive.
+- **Low stock**: per-item thresholds, dashboard alerts, suggested order quantities, reorder CSV.
+- **Stock movements**: every stock in / out / count adjustment records who, why, ticket/PO reference, and optionally the customer
+  and customer device the stock went to. Quantities change only through movements.
+- **Scan**: camera scanning of barcodes and QR codes (needs HTTPS, e.g. the published app), plus manual / USB scanner entry.
+  Matches item barcode or SKU, device asset tag or serial; record movements right from the result.
+- **Labels**: QR + Code 128 labels for items and asset tags; Avery 5160 letter sheets or 2.25″×1.25″ label printers.
+- **Customer devices**: asset tags (auto-numbered, configurable prefix), customer, status (active, in repair, in stock,
+  loaned, retired), warranty, full history timeline including parts used.
+- **Users & roles**: Admin, Staff, Read-only. The first person to open the app becomes admin; others start read-only.
+  The preview build is always read-only.
+- **Reports**: stock value by category/location, most used items, stock issued by customer; CSV exports.
 
-To learn more about Next.js, take a look at the following resources:
+## Integrations
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Both are optional. Without their env vars the app works fully and Settings shows "Not configured".
+Secrets are app secrets bound to the published app; they never live in this repo.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### HaloPSA (`src/lib/halo.ts`)
 
-## Deploy on Vercel
+| Variable | Value |
+| --- | --- |
+| `HALO_BASE_URL` | Your Halo URL, e.g. `https://yourco.halopsa.com` |
+| `HALO_CLIENT_ID` / `HALO_CLIENT_SECRET` | From an API application using "Client ID and Secret (Services)" |
+| `HALO_TENANT` | Tenant name (Halo-hosted instances) |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+OAuth client credentials against `{HALO_BASE_URL}/auth/token?tenant=…` (scope `all`). Sync pulls `/api/Client` into
+customers and `/api/Asset` into devices, matching by Halo ID, then customer name / asset tag (`inventory_number`).
+Halo's `key_field` is stored as the device hostname.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### NinjaOne (`src/lib/ninja.ts`)
+
+| Variable | Value |
+| --- | --- |
+| `NINJA_BASE_URL` | Instance URL or region: `app.ninjarmm.com` (US), `us2`, `eu`, `ca`, `oc` |
+| `NINJA_CLIENT_ID` / `NINJA_CLIENT_SECRET` | From an "API Services (machine-to-machine)" client app |
+
+OAuth client credentials against `{base}/ws/oauth/token` with scopes `monitoring management`. Sync pulls
+`/v2/organizations` into customers and `/v2/devices-detailed` into devices, matching by NinjaOne ID, then serial number,
+then hostname, so a device already linked to a Halo asset gains its NinjaOne link on the same record. New devices get the
+next asset tag. The app's asset tag is then written to each device with `PATCH /v2/device/{id}/custom-fields`, into the
+custom field named in Settings (default `assetTag`); only changed tags are re-sent.
+
+NinjaOne setup: Administration → Apps → API → Client App IDs → Add (platform *API Services*, scopes *Monitoring* and
+*Management*, grant type *Client Credentials*). Then Administration → Devices → Global Custom Fields → add a **Text**
+field whose API name matches the Settings value, with API permission **Read/Write**.

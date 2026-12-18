@@ -1,0 +1,354 @@
+import "server-only";
+import { one, sql } from "./db";
+import { nextAssetTag } from "./queries";
+
+/**
+ * NinjaOne public API v2 client (OAuth2 client credentials).
+ *
+ * Env:
+ *   NINJA_BASE_URL       Instance URL or region: app.ninjarmm.com (US), us2, eu, ca, oc. e.g. https://eu.ninjarmm.com or "eu"
+ *   NINJA_CLIENT_ID      Client App ID of an "API Services (machine-to-machine)" app
+ *   NINJA_CLIENT_SECRET  Its client secret
+ *
+ * Asset tags are written to a device custom field whose name lives in app_settings.ninja_asset_tag_field.
+ */
+
+const REQUIRED = ["NINJA_BASE_URL", "NINJA_CLIENT_ID", "NINJA_CLIENT_SECRET"] as const;
+const PAGE_SIZE = 500;
+const MAX_PAGES = 40;
+const TIMEOUT_MS = 20_000;
+const MAX_TAG_WRITES_PER_SYNC = 1000;
+
+const REGIONS: Record<string, string> = {
+  us: "https://app.ninjarmm.com",
+  app: "https://app.ninjarmm.com",
+  us2: "https://us2.ninjarmm.com",
+  eu: "https://eu.ninjarmm.com",
+  ca: "https://ca.ninjarmm.com",
+  oc: "https://oc.ninjarmm.com",
+};
+
+export const FIELD_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+type NinjaConfig = { baseUrl: string; clientId: string; clientSecret: string };
+
+export type NinjaStatus = { configured: boolean; missing: string[]; host: string | null };
+
+export class NinjaError extends Error {}
+
+function env(name: string): string {
+  return process.env[name]?.trim() ?? "";
+}
+
+function resolveBaseUrl(raw: string): string | null {
+  const region = REGIONS[raw.toLowerCase()];
+  if (region) return region;
+  try {
+    const url = new URL(raw.includes("://") ? raw : `https://${raw}`);
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function readConfig(): NinjaConfig | null {
+  if (REQUIRED.some((n) => env(n) === "")) return null;
+  const baseUrl = resolveBaseUrl(env("NINJA_BASE_URL"));
+  if (!baseUrl) return null;
+  return { baseUrl, clientId: env("NINJA_CLIENT_ID"), clientSecret: env("NINJA_CLIENT_SECRET") };
+}
+
+export function ninjaStatus(): NinjaStatus {
+  const missing: string[] = REQUIRED.filter((n) => env(n) === "");
+  const base = env("NINJA_BASE_URL") ? resolveBaseUrl(env("NINJA_BASE_URL")) : null;
+  if (env("NINJA_BASE_URL") && !base) missing.push("NINJA_BASE_URL (invalid)");
+  return { configured: missing.length === 0, missing, host: base ? new URL(base).host : null };
+}
+
+export async function assetTagField(): Promise<string> {
+  return (await one<{ value: string }>("select value from app_settings where key = 'ninja_asset_tag_field'"))?.value ?? "assetTag";
+}
+
+const tokenCache = globalThis as unknown as { ninjaToken?: { value: string; expiresAt: number } };
+
+async function getToken(config: NinjaConfig): Promise<string> {
+  const cached = tokenCache.ninjaToken;
+  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.value;
+  const res = await fetch(`${config.baseUrl}/ws/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "client_credentials",
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      scope: "monitoring management",
+    }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    cache: "no-store",
+  }).catch((e: unknown) => {
+    throw new NinjaError(`Could not reach NinjaOne (${(e as Error).name})`);
+  });
+  if (!res.ok)
+    throw new NinjaError(`NinjaOne auth failed with HTTP ${res.status}. Check the client ID/secret, region and that the app allows Client Credentials with Monitoring + Management scopes.`);
+  const body = (await res.json()) as { access_token?: string; expires_in?: number };
+  if (!body.access_token) throw new NinjaError("NinjaOne auth response had no access token");
+  tokenCache.ninjaToken = { value: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 };
+  return body.access_token;
+}
+
+async function ninjaFetch(config: NinjaConfig, path: string, init: RequestInit = {}): Promise<Response> {
+  const token = await getToken(config);
+  const res = await fetch(`${config.baseUrl}/v2/${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${token}`, accept: "application/json", ...(init.headers ?? {}) },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    cache: "no-store",
+  }).catch((e: unknown) => {
+    throw new NinjaError(`Could not reach NinjaOne API (${(e as Error).name})`);
+  });
+  if (res.status === 401) tokenCache.ninjaToken = undefined;
+  return res;
+}
+
+async function listAll<T extends { id: number }>(config: NinjaConfig, path: string): Promise<T[]> {
+  const out: T[] = [];
+  let after = 0;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const params = new URLSearchParams({ pageSize: String(PAGE_SIZE) });
+    if (after) params.set("after", String(after));
+    const res = await ninjaFetch(config, `${path}?${params}`);
+    if (!res.ok) throw new NinjaError(`NinjaOne GET /v2/${path} failed with HTTP ${res.status}`);
+    const rows = (await res.json()) as T[];
+    out.push(...rows);
+    if (rows.length < PAGE_SIZE) break;
+    after = rows[rows.length - 1].id;
+  }
+  return out;
+}
+
+export type NinjaOrg = { id: number; name: string; description?: string };
+export type NinjaDevice = {
+  id: number;
+  organizationId?: number;
+  nodeClass?: string;
+  displayName?: string;
+  systemName?: string;
+  dnsName?: string;
+  offline?: boolean;
+  lastContact?: number;
+  lastLoggedInUser?: string;
+  system?: { manufacturer?: string; model?: string; serialNumber?: string; biosSerialNumber?: string };
+};
+
+function requireConfig(): NinjaConfig {
+  const config = readConfig();
+  if (!config) throw new NinjaError("NinjaOne is not configured");
+  return config;
+}
+
+function deviceType(nodeClass = ""): string {
+  if (nodeClass.endsWith("_SERVER")) return "Server";
+  if (nodeClass.endsWith("_WORKSTATION") || nodeClass === "MAC") return "Workstation";
+  if (nodeClass.startsWith("NMS_")) return "Network device";
+  if (nodeClass.startsWith("VMWARE") || nodeClass.startsWith("HYPERV")) return "Hypervisor";
+  return nodeClass ? "Other" : "";
+}
+
+function cleanSerial(d: NinjaDevice): string {
+  const serial = (d.system?.serialNumber || d.system?.biosSerialNumber || "").trim();
+  // Virtual machines and white-box PCs often report placeholders instead of a serial.
+  return /^(0+|none|default string|to be filled by o\.e\.m\.|system serial number)$/i.test(serial) ? "" : serial;
+}
+
+export async function testNinjaConnection(): Promise<{ ok: true; organizationCount: number }> {
+  const config = requireConfig();
+  const res = await ninjaFetch(config, "organizations?pageSize=1000");
+  if (!res.ok) throw new NinjaError(`NinjaOne GET /v2/organizations failed with HTTP ${res.status}`);
+  return { ok: true, organizationCount: ((await res.json()) as unknown[]).length };
+}
+
+/** Writes the device's asset tag into its NinjaOne custom field. Returns an error message, or null on success. */
+async function writeTag(config: NinjaConfig, field: string, deviceId: number, ninjaId: number, tag: string) {
+  const res = await ninjaFetch(config, `device/${ninjaId}/custom-fields`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ [field]: tag }),
+  });
+  if (res.ok) {
+    await sql("update devices set ninja_tag_written = $2, ninja_tag_error = null where id = $1", [deviceId, tag]);
+    return null;
+  }
+  const message =
+    res.status === 403
+      ? "NinjaOne refused the write: the API app needs the Management scope"
+      : res.status === 400 || res.status === 404
+        ? `NinjaOne rejected custom field "${field}": check it exists on devices with API write access`
+        : `NinjaOne custom field write failed with HTTP ${res.status}`;
+  await sql("update devices set ninja_tag_error = $2 where id = $1", [deviceId, message]);
+  return message;
+}
+
+export async function pushAssetTag(deviceId: number): Promise<{ ok: true; field: string }> {
+  const config = requireConfig();
+  const device = await one<{ asset_tag: string; ninja_device_id: number | null }>(
+    "select asset_tag, ninja_device_id from devices where id = $1",
+    [deviceId],
+  );
+  if (!device) throw new NinjaError("Device not found");
+  if (!device.ninja_device_id) throw new NinjaError("This device isn't linked to a NinjaOne device yet");
+  const field = await assetTagField();
+  const error = await writeTag(config, field, deviceId, device.ninja_device_id, device.asset_tag);
+  if (error) throw new NinjaError(error);
+  await sql(
+    "insert into device_events (device_id, event_type, note, user_name) values ($1, 'ninja_sync', $2, 'NinjaOne')",
+    [deviceId, `Asset tag written to NinjaOne field "${field}"`],
+  );
+  return { ok: true, field };
+}
+
+export type NinjaSyncResult = {
+  orgsCreated: number;
+  orgsUpdated: number;
+  devicesCreated: number;
+  devicesUpdated: number;
+  tagsWritten: number;
+  tagErrors: number;
+};
+
+/**
+ * Pulls NinjaOne organizations into customers and devices into customer devices, then writes each linked
+ * device's asset tag back to NinjaOne. Devices match by NinjaOne ID, then serial number, then hostname,
+ * so a record already linked to a Halo asset picks up its NinjaOne link instead of being duplicated.
+ */
+export async function syncFromNinja(triggeredBy: string): Promise<NinjaSyncResult> {
+  const config = requireConfig();
+  const running = await one(
+    "select id from ninja_sync_runs where status = 'running' and started_at > now() - interval '10 minutes'",
+  );
+  if (running) throw new NinjaError("A NinjaOne sync is already running");
+  const run = await one<{ id: number }>("insert into ninja_sync_runs (triggered_by) values ($1) returning id", [triggeredBy]);
+  const r: NinjaSyncResult = { orgsCreated: 0, orgsUpdated: 0, devicesCreated: 0, devicesUpdated: 0, tagsWritten: 0, tagErrors: 0 };
+  try {
+    const orgs = await listAll<NinjaOrg>(config, "organizations");
+    for (const o of orgs) {
+      if (!o.id || !o.name) continue;
+      const linked = await one(
+        "update customers set ninja_synced_at = now(), updated_at = now() where ninja_org_id = $1 returning id",
+        [o.id],
+      );
+      if (linked) {
+        r.orgsUpdated++;
+        continue;
+      }
+      const matched = await one(
+        `update customers set ninja_org_id = $1, ninja_synced_at = now(), updated_at = now()
+         where id = (select id from customers where ninja_org_id is null and lower(name) = lower($2) limit 1) returning id`,
+        [o.id, o.name],
+      );
+      if (matched) {
+        r.orgsUpdated++;
+        continue;
+      }
+      await sql("insert into customers (name, notes, ninja_org_id, ninja_synced_at) values ($1, $2, $3, now())", [
+        o.name,
+        o.description ?? "",
+        o.id,
+      ]);
+      r.orgsCreated++;
+    }
+
+    const devices = await listAll<NinjaDevice>(config, "devices-detailed");
+    for (const d of devices) {
+      if (!d.id) continue;
+      const customer = d.organizationId
+        ? await one<{ id: number }>("select id from customers where ninja_org_id = $1", [d.organizationId])
+        : null;
+      const serial = cleanSerial(d);
+      const hostname = (d.systemName || d.dnsName || d.displayName || "").trim();
+      const lastContact = d.lastContact ? new Date(d.lastContact * 1000).toISOString() : null;
+      const fill = [d.id, customer?.id ?? null, serial, hostname, d.system?.manufacturer ?? "", d.system?.model ?? "",
+        deviceType(d.nodeClass), lastContact, d.offline ?? null];
+      const setLink = `ninja_device_id = $1, customer_id = coalesce(customer_id, $2),
+         serial_number = case when serial_number = '' then $3 else serial_number end,
+         hostname = case when $4 = '' then hostname else $4 end,
+         make = case when make = '' then $5 else make end,
+         model = case when model = '' then $6 else model end,
+         device_type = case when device_type = '' then $7 else device_type end,
+         ninja_last_contact = $8::timestamptz, ninja_offline = $9, ninja_synced_at = now(), updated_at = now()`;
+
+      let id =
+        (await one<{ id: number }>(`update devices set ${setLink} where ninja_device_id = $1 returning id`, fill))?.id ?? null;
+      if (id) {
+        r.devicesUpdated++;
+      } else {
+        const match =
+          (serial &&
+            (await one<{ id: number }>(
+              "select id from devices where ninja_device_id is null and lower(serial_number) = lower($1) order by id limit 1",
+              [serial],
+            ))) ||
+          (hostname &&
+            (await one<{ id: number }>(
+              `select id from devices where ninja_device_id is null and lower(hostname) = lower($1)
+                 and ($2::int is null or customer_id is null or customer_id = $2) order by id limit 1`,
+              [hostname, customer?.id ?? null],
+            ))) ||
+          null;
+        if (match) {
+          await sql(`update devices set ${setLink} where id = $10`, [...fill, match.id]);
+          await deviceEvent(match.id, `Linked to NinjaOne device #${d.id}${hostname ? ` (${hostname})` : ""}`);
+          id = match.id;
+          r.devicesUpdated++;
+        } else {
+          const created = await one<{ id: number }>(
+            `insert into devices (asset_tag, customer_id, serial_number, hostname, make, model, device_type, status,
+                                  ninja_device_id, ninja_last_contact, ninja_offline, ninja_synced_at)
+             values ($1, $2, $3, $4, $5, $6, $7, 'active', $8, $9::timestamptz, $10, now()) returning id`,
+            [await nextAssetTag(), customer?.id ?? null, serial, hostname, d.system?.manufacturer ?? "", d.system?.model ?? "",
+              deviceType(d.nodeClass), d.id, lastContact, d.offline ?? null],
+          );
+          await deviceEvent(created!.id, `Imported from NinjaOne device #${d.id}${hostname ? ` (${hostname})` : ""}`);
+          r.devicesCreated++;
+        }
+      }
+    }
+
+    const field = await assetTagField();
+    const pending = await sql<{ id: number; asset_tag: string; ninja_device_id: number }>(
+      `select id, asset_tag, ninja_device_id from devices
+       where ninja_device_id is not null and ninja_tag_written is distinct from asset_tag order by id limit ${MAX_TAG_WRITES_PER_SYNC}`,
+    );
+    let firstError: string | null = null;
+    for (const p of pending) {
+      const error = await writeTag(config, field, p.id, p.ninja_device_id, p.asset_tag);
+      if (error) {
+        r.tagErrors++;
+        firstError ??= error;
+        // A missing field or scope fails every write the same way; stop after a few.
+        if (r.tagErrors >= 5 && r.tagsWritten === 0) break;
+      } else {
+        r.tagsWritten++;
+      }
+    }
+
+    await sql(
+      `update ninja_sync_runs set status = $2, finished_at = now(), orgs_created = $3, orgs_updated = $4, devices_created = $5,
+         devices_updated = $6, tags_written = $7, tag_errors = $8, message = $9 where id = $1`,
+      [run!.id, r.tagErrors ? "partial" : "success", r.orgsCreated, r.orgsUpdated, r.devicesCreated, r.devicesUpdated,
+        r.tagsWritten, r.tagErrors,
+        `${orgs.length} organizations, ${devices.length} devices read${firstError ? `. Tag write-back: ${firstError}` : ""}`],
+    );
+    return r;
+  } catch (error) {
+    const message = error instanceof NinjaError ? error.message : "Unexpected error during NinjaOne sync";
+    await sql("update ninja_sync_runs set status = 'error', finished_at = now(), message = $2 where id = $1", [run!.id, message]);
+    throw error instanceof NinjaError ? error : new NinjaError(message);
+  }
+}
+
+async function deviceEvent(deviceId: number, note: string) {
+  await sql("insert into device_events (device_id, event_type, note, user_name) values ($1, 'ninja_sync', $2, 'NinjaOne')", [
+    deviceId,
+    note,
+  ]);
+}

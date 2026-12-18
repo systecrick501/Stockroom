@@ -1,0 +1,207 @@
+"use client";
+
+import type { IScannerControls } from "@zxing/browser";
+import { Camera, CameraOff, Keyboard } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import { MovementForm } from "./movement-form";
+
+type FoundItem = { id: number; sku: string; name: string; quantity: number; reorder_threshold: number; location: string | null };
+type FoundDevice = { id: number; asset_tag: string; make: string; model: string; serial_number: string; status: string; customer_name: string | null };
+type Lookup = { code: string; items: FoundItem[]; devices: FoundDevice[] };
+
+export function Scanner({
+  canEdit,
+  customers,
+  devices,
+}: {
+  canEdit: boolean;
+  customers: { id: number; name: string }[];
+  devices: { id: number; asset_tag: string; label: string; customer_id: number | null }[];
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const controlsRef = useRef<IScannerControls | null>(null);
+  const lastRef = useRef<{ code: string; at: number } | null>(null);
+  const [active, setActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [manual, setManual] = useState("");
+  const [result, setResult] = useState<Lookup | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const lookup = useCallback(async (raw: string) => {
+    const code = raw.trim();
+    if (!code) return;
+    const last = lastRef.current;
+    if (last && last.code === code && Date.now() - last.at < 2500) return;
+    lastRef.current = { code, at: Date.now() };
+    setLooking(true);
+    setError(null);
+    try {
+      const data = await api<Omit<Lookup, "code">>(`/api/lookup?code=${encodeURIComponent(code)}`, "GET");
+      setResult({ code, ...data });
+      if (navigator.vibrate) navigator.vibrate(60);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLooking(false);
+    }
+  }, []);
+
+  const stop = useCallback(() => {
+    controlsRef.current?.stop();
+    controlsRef.current = null;
+    setActive(false);
+  }, []);
+
+  const start = useCallback(async () => {
+    setCameraError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("This browser can't open the camera here. Use HTTPS, or type / use a USB scanner below.");
+      return;
+    }
+    try {
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      const reader = new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 150 });
+      controlsRef.current = await reader.decodeFromConstraints(
+        { video: { facingMode: { ideal: "environment" } } },
+        videoRef.current!,
+        (res) => {
+          if (res) void lookup(res.getText());
+        },
+      );
+      setActive(true);
+    } catch (err) {
+      const name = (err as Error).name;
+      setCameraError(
+        name === "NotAllowedError"
+          ? "Camera permission was denied. Allow camera access in your browser settings and try again."
+          : name === "NotFoundError"
+            ? "No camera was found on this device."
+            : "Couldn't start the camera.",
+      );
+      stop();
+    }
+  }, [lookup, stop]);
+
+  useEffect(() => stop, [stop]);
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-2">
+      <div className="space-y-4">
+        <div className="card overflow-hidden">
+          <div className="relative aspect-[4/3] bg-slate-900">
+            <video ref={videoRef} className={`h-full w-full object-cover ${active ? "" : "hidden"}`} muted playsInline />
+            {active ? (
+              <div className="pointer-events-none absolute inset-0 grid place-items-center">
+                <div className="h-1/2 w-3/4 rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.35)]" />
+              </div>
+            ) : (
+              <div className="absolute inset-0 grid place-items-center p-6 text-center text-slate-300">
+                <div>
+                  <Camera className="mx-auto mb-3 h-10 w-10 text-slate-500" />
+                  <p className="text-sm">Point your camera at a barcode, QR code or asset tag.</p>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-3 p-4">
+            <span className="text-sm text-slate-500">{active ? (looking ? "Looking up…" : "Scanning…") : "Camera off"}</span>
+            {active ? (
+              <button className="btn-secondary" onClick={stop}><CameraOff className="h-4 w-4" /> Stop camera</button>
+            ) : (
+              <button className="btn-primary" onClick={start}><Camera className="h-4 w-4" /> Start camera</button>
+            )}
+          </div>
+        </div>
+        {cameraError && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{cameraError}</p>}
+
+        <form
+          className="card flex gap-2 p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            lastRef.current = null;
+            void lookup(manual);
+            setManual("");
+          }}
+        >
+          <div className="relative flex-1">
+            <Keyboard className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+            <input
+              autoFocus
+              value={manual}
+              onChange={(e) => setManual(e.target.value)}
+              placeholder="Type or use a USB/Bluetooth scanner…"
+              className="input pl-9 font-mono"
+              aria-label="Barcode, SKU or asset tag"
+            />
+          </div>
+          <button className="btn-secondary">Look up</button>
+        </form>
+      </div>
+
+      <div className="space-y-4">
+        {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+        {!result && (
+          <div className="card p-8 text-center text-sm text-slate-500">Scan results appear here.</div>
+        )}
+        {result && (
+          <>
+            <div className="text-sm text-slate-500">
+              Scanned <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-800">{result.code}</span>
+            </div>
+            {result.items.map((item) => (
+              <div key={item.id} className="card p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <Link href={`/items/${item.id}`} className="text-lg font-semibold hover:text-indigo-600">{item.name}</Link>
+                    <div className="font-mono text-xs text-slate-500">{item.sku} · {item.location ?? "No location"}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xs text-slate-500">On hand</div>
+                    <div className={`text-2xl font-semibold tabular-nums ${item.quantity <= item.reorder_threshold ? "text-amber-600" : ""}`}>{item.quantity}</div>
+                  </div>
+                </div>
+                {canEdit && (
+                  <div className="mt-4 border-t border-slate-100 pt-4">
+                    <MovementForm
+                      key={item.id}
+                      itemId={item.id}
+                      onHand={item.quantity}
+                      customers={customers}
+                      devices={devices}
+                      compact
+                      onDone={(q) =>
+                        setResult((r) => r && { ...r, items: r.items.map((i) => (i.id === item.id ? { ...i, quantity: q } : i)) })
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            ))}
+            {result.devices.map((d) => (
+              <Link key={d.id} href={`/devices/${d.id}`} className="card block p-5 hover:border-indigo-300">
+                <div className="text-xs font-medium tracking-wide text-indigo-600 uppercase">Customer device</div>
+                <div className="mt-1 font-mono text-lg font-semibold">{d.asset_tag}</div>
+                <div className="text-sm text-slate-600">{[d.make, d.model].filter(Boolean).join(" ")} · {d.customer_name ?? "Our stock"}</div>
+                <div className="text-xs text-slate-500">Serial {d.serial_number || "—"} · {d.status.replace("_", " ")}</div>
+              </Link>
+            ))}
+            {result.items.length === 0 && result.devices.length === 0 && (
+              <div className="card p-5">
+                <p className="text-sm font-medium">Nothing matches this code.</p>
+                {canEdit && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Link href={`/items/new?barcode=${encodeURIComponent(result.code)}`} className="btn-primary">Create item with this barcode</Link>
+                    <Link href={`/devices/new?tag=${encodeURIComponent(result.code)}`} className="btn-secondary">Add as device asset tag</Link>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,310 @@
+import "server-only";
+import { one, sql } from "./db";
+
+export type ItemRow = {
+  id: number;
+  sku: string;
+  name: string;
+  description: string;
+  category_id: number | null;
+  category: string | null;
+  location_id: number | null;
+  location: string | null;
+  quantity: number;
+  reorder_threshold: number;
+  reorder_quantity: number;
+  unit_cost: number;
+  barcode: string | null;
+  supplier: string;
+  halo_item_id: number | null;
+  archived: boolean;
+  updated_at: string;
+};
+
+export type MovementRow = {
+  id: number;
+  item_id: number;
+  sku: string;
+  item_name: string;
+  movement_type: "in" | "out" | "adjust";
+  quantity_change: number;
+  quantity_after: number;
+  reason: string;
+  reference: string;
+  customer_id: number | null;
+  customer_name: string | null;
+  device_id: number | null;
+  asset_tag: string | null;
+  user_name: string;
+  created_at: string;
+};
+
+export type CustomerRow = {
+  id: number;
+  name: string;
+  contact_name: string;
+  email: string;
+  phone: string;
+  notes: string;
+  halo_client_id: number | null;
+  halo_synced_at: string | null;
+  ninja_org_id: number | null;
+  device_count: number;
+};
+
+export type DeviceRow = {
+  id: number;
+  asset_tag: string;
+  customer_id: number | null;
+  customer_name: string | null;
+  device_type: string;
+  make: string;
+  model: string;
+  serial_number: string;
+  hostname: string;
+  status: DeviceStatus;
+  assigned_to: string;
+  site: string;
+  purchase_date: string | null;
+  warranty_expires: string | null;
+  notes: string;
+  halo_asset_id: number | null;
+  halo_synced_at: string | null;
+  ninja_device_id: number | null;
+  ninja_synced_at: string | null;
+  ninja_last_contact: string | null;
+  ninja_offline: boolean | null;
+  ninja_tag_written: string | null;
+  ninja_tag_error: string | null;
+  updated_at: string;
+};
+
+export type DeviceStatus = "active" | "in_repair" | "in_stock" | "loaned" | "retired";
+export const DEVICE_STATUSES: DeviceStatus[] = ["active", "in_repair", "in_stock", "loaned", "retired"];
+
+export type Option = { id: number; name: string };
+
+const ITEM_SELECT = `
+  select i.id, i.sku, i.name, i.description, i.category_id, c.name as category, i.location_id, l.name as location,
+         i.quantity, i.reorder_threshold, i.reorder_quantity, i.unit_cost::float8 as unit_cost, i.barcode, i.supplier,
+         i.halo_item_id, i.archived, i.updated_at::text
+  from items i
+  left join categories c on c.id = i.category_id
+  left join locations l on l.id = i.location_id`;
+
+export type ItemFilter = {
+  q?: string;
+  category?: number;
+  location?: number;
+  low?: boolean;
+  archived?: boolean;
+};
+
+export async function listItems(filter: ItemFilter = {}): Promise<ItemRow[]> {
+  const where: string[] = [filter.archived ? "i.archived" : "not i.archived"];
+  const params: unknown[] = [];
+  if (filter.q) {
+    params.push(`%${filter.q.toLowerCase()}%`);
+    const p = `$${params.length}`;
+    where.push(
+      `(lower(i.name) like ${p} or lower(i.sku) like ${p} or lower(coalesce(i.barcode, '')) like ${p} or lower(i.supplier) like ${p} or lower(i.description) like ${p})`,
+    );
+  }
+  if (filter.category) {
+    params.push(filter.category);
+    where.push(`i.category_id = $${params.length}`);
+  }
+  if (filter.location) {
+    params.push(filter.location);
+    where.push(`i.location_id = $${params.length}`);
+  }
+  if (filter.low) where.push("i.quantity <= i.reorder_threshold");
+  return sql<ItemRow>(`${ITEM_SELECT} where ${where.join(" and ")} order by i.name`, params);
+}
+
+export async function getItem(id: number): Promise<ItemRow | null> {
+  return one<ItemRow>(`${ITEM_SELECT} where i.id = $1`, [id]);
+}
+
+export async function lowStockItems(): Promise<ItemRow[]> {
+  return sql<ItemRow>(
+    `${ITEM_SELECT} where not i.archived and i.quantity <= i.reorder_threshold
+     order by (i.quantity::float / greatest(i.reorder_threshold, 1)), i.name`,
+  );
+}
+
+const MOVEMENT_SELECT = `
+  select m.id, m.item_id, i.sku, i.name as item_name, m.movement_type, m.quantity_change, m.quantity_after,
+         m.reason, m.reference, m.customer_id, c.name as customer_name, m.device_id, d.asset_tag, m.user_name,
+         m.created_at::text
+  from stock_movements m
+  join items i on i.id = m.item_id
+  left join customers c on c.id = m.customer_id
+  left join devices d on d.id = m.device_id`;
+
+export type MovementFilter = {
+  itemId?: number;
+  customerId?: number;
+  deviceId?: number;
+  type?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+  limit?: number;
+};
+
+export async function listMovements(filter: MovementFilter = {}): Promise<MovementRow[]> {
+  const where: string[] = ["true"];
+  const params: unknown[] = [];
+  const add = (clause: (p: string) => string, value: unknown) => {
+    params.push(value);
+    where.push(clause(`$${params.length}`));
+  };
+  if (filter.itemId) add((p) => `m.item_id = ${p}`, filter.itemId);
+  if (filter.customerId) add((p) => `m.customer_id = ${p}`, filter.customerId);
+  if (filter.deviceId) add((p) => `m.device_id = ${p}`, filter.deviceId);
+  if (filter.type && ["in", "out", "adjust"].includes(filter.type)) add((p) => `m.movement_type = ${p}`, filter.type);
+  if (filter.from && /^\d{4}-\d{2}-\d{2}$/.test(filter.from)) add((p) => `m.created_at >= ${p}::date`, filter.from);
+  if (filter.to && /^\d{4}-\d{2}-\d{2}$/.test(filter.to))
+    add((p) => `m.created_at < ${p}::date + interval '1 day'`, filter.to);
+  if (filter.q)
+    add(
+      (p) =>
+        `(lower(i.name) like ${p} or lower(i.sku) like ${p} or lower(m.reason) like ${p} or lower(m.reference) like ${p} or lower(m.user_name) like ${p} or lower(coalesce(c.name, '')) like ${p})`,
+      `%${filter.q.toLowerCase()}%`,
+    );
+  const limit = Math.min(Math.max(filter.limit ?? 500, 1), 5000);
+  return sql<MovementRow>(
+    `${MOVEMENT_SELECT} where ${where.join(" and ")} order by m.created_at desc, m.id desc limit ${limit}`,
+    params,
+  );
+}
+
+export async function listOptions(table: "categories" | "locations"): Promise<Option[]> {
+  return sql<Option>(`select id, name from ${table} order by name`);
+}
+
+export async function listCustomers(q?: string): Promise<CustomerRow[]> {
+  const params: unknown[] = [];
+  let where = "true";
+  if (q) {
+    params.push(`%${q.toLowerCase()}%`);
+    where = "(lower(c.name) like $1 or lower(c.contact_name) like $1 or lower(c.email) like $1)";
+  }
+  return sql<CustomerRow>(
+    `select c.id, c.name, c.contact_name, c.email, c.phone, c.notes, c.halo_client_id, c.halo_synced_at::text, c.ninja_org_id,
+            (select count(*)::int from devices d where d.customer_id = c.id and d.status <> 'retired') as device_count
+     from customers c where ${where} order by c.name`,
+    params,
+  );
+}
+
+export async function getCustomer(id: number): Promise<CustomerRow | null> {
+  return one<CustomerRow>(
+    `select c.id, c.name, c.contact_name, c.email, c.phone, c.notes, c.halo_client_id, c.halo_synced_at::text, c.ninja_org_id,
+            (select count(*)::int from devices d where d.customer_id = c.id and d.status <> 'retired') as device_count
+     from customers c where c.id = $1`,
+    [id],
+  );
+}
+
+const DEVICE_SELECT = `
+  select d.id, d.asset_tag, d.customer_id, c.name as customer_name, d.device_type, d.make, d.model, d.serial_number,
+         d.hostname, d.status, d.assigned_to, d.site, d.purchase_date::text, d.warranty_expires::text, d.notes, d.halo_asset_id,
+         d.halo_synced_at::text, d.ninja_device_id, d.ninja_synced_at::text, d.ninja_last_contact::text, d.ninja_offline,
+         d.ninja_tag_written, d.ninja_tag_error, d.updated_at::text
+  from devices d
+  left join customers c on c.id = d.customer_id`;
+
+export type DeviceFilter = { q?: string; customerId?: number; status?: string };
+
+export async function listDevices(filter: DeviceFilter = {}): Promise<DeviceRow[]> {
+  const where: string[] = ["true"];
+  const params: unknown[] = [];
+  if (filter.q) {
+    params.push(`%${filter.q.toLowerCase()}%`);
+    const p = `$${params.length}`;
+    where.push(
+      `(lower(d.asset_tag) like ${p} or lower(d.serial_number) like ${p} or lower(d.hostname) like ${p} or lower(d.model) like ${p} or lower(d.make) like ${p} or lower(d.assigned_to) like ${p} or lower(coalesce(c.name, '')) like ${p})`,
+    );
+  }
+  if (filter.customerId) {
+    params.push(filter.customerId);
+    where.push(`d.customer_id = $${params.length}`);
+  }
+  if (filter.status && (DEVICE_STATUSES as string[]).includes(filter.status)) {
+    params.push(filter.status);
+    where.push(`d.status = $${params.length}`);
+  }
+  return sql<DeviceRow>(`${DEVICE_SELECT} where ${where.join(" and ")} order by d.asset_tag`, params);
+}
+
+export async function getDevice(id: number): Promise<DeviceRow | null> {
+  return one<DeviceRow>(`${DEVICE_SELECT} where d.id = $1`, [id]);
+}
+
+export type DeviceEventRow = {
+  id: number;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  note: string;
+  user_name: string;
+  created_at: string;
+};
+
+export async function deviceEvents(deviceId: number): Promise<DeviceEventRow[]> {
+  return sql<DeviceEventRow>(
+    `select id, event_type, from_status, to_status, note, user_name, created_at::text
+     from device_events where device_id = $1 order by created_at desc, id desc`,
+    [deviceId],
+  );
+}
+
+export async function nextAssetTag(): Promise<string> {
+  const prefix = (await one<{ value: string }>("select value from app_settings where key = 'asset_tag_prefix'"))?.value ?? "AT-";
+  const row = await one<{ n: number }>(
+    `select coalesce(max(substring(asset_tag from length($1) + 1)::int), 100)::int as n
+     from devices where asset_tag like $1 || '%' and substring(asset_tag from length($1) + 1) ~ '^[0-9]+$'`,
+    [prefix],
+  );
+  return `${prefix}${String((row?.n ?? 100) + 1).padStart(5, "0")}`;
+}
+
+export async function dashboardStats() {
+  const row = await one<{
+    item_count: number;
+    unit_count: number;
+    stock_value: number;
+    low_count: number;
+    out_count: number;
+    device_count: number;
+    repair_count: number;
+    customer_count: number;
+    moves_7d: number;
+  }>(
+    `select
+       (select count(*)::int from items where not archived) as item_count,
+       (select coalesce(sum(quantity), 0)::int from items where not archived) as unit_count,
+       (select coalesce(sum(quantity * unit_cost), 0)::float8 from items where not archived) as stock_value,
+       (select count(*)::int from items where not archived and quantity <= reorder_threshold) as low_count,
+       (select count(*)::int from items where not archived and quantity <= 0) as out_count,
+       (select count(*)::int from devices where status <> 'retired') as device_count,
+       (select count(*)::int from devices where status = 'in_repair') as repair_count,
+       (select count(*)::int from customers) as customer_count,
+       (select count(*)::int from stock_movements where created_at > now() - interval '7 days') as moves_7d`,
+  );
+  return row!;
+}
+
+export async function movementTrend(days = 14) {
+  return sql<{ day: string; stock_in: number; stock_out: number }>(
+    `select to_char(d, 'YYYY-MM-DD') as day,
+            coalesce(sum(case when m.quantity_change > 0 then m.quantity_change end), 0)::int as stock_in,
+            coalesce(sum(case when m.quantity_change < 0 then -m.quantity_change end), 0)::int as stock_out
+     from generate_series(current_date - ($1::int - 1), current_date, interval '1 day') d
+     left join stock_movements m on m.created_at >= d and m.created_at < d + interval '1 day'
+     group by d order by d`,
+    [days],
+  );
+}

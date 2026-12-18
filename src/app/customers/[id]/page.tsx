@@ -1,0 +1,94 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { CustomerForm } from "@/components/customer-form";
+import { MovementTable } from "@/components/movement-table";
+import { Badge, Card, DEVICE_STATUS_TONE, EmptyState, Field, PageHeader } from "@/components/ui";
+import { hasRole, pageViewer } from "@/lib/auth";
+import { formatDate, STATUS_LABELS } from "@/lib/format";
+import { getCustomer, listDevices, listMovements } from "@/lib/queries";
+
+export default async function CustomerPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ edit?: string }>;
+}) {
+  const viewer = await pageViewer();
+  const id = Number((await params).id);
+  const customer = Number.isInteger(id) ? await getCustomer(id) : null;
+  if (!customer) notFound();
+  const editing = (await searchParams).edit === "1" && hasRole(viewer, "staff");
+  const [devices, movements] = await Promise.all([
+    listDevices({ customerId: id }),
+    listMovements({ customerId: id, limit: 100 }),
+  ]);
+
+  return (
+    <>
+      <PageHeader
+        back={{ href: "/customers", label: "Customers" }}
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            {customer.name}
+            {customer.halo_client_id && <Badge tone="indigo">Halo client #{customer.halo_client_id}</Badge>}
+            {customer.ninja_org_id && <Badge tone="green">NinjaOne org #{customer.ninja_org_id}</Badge>}
+          </span>
+        }
+        actions={
+          hasRole(viewer, "staff") && (
+            <>
+              <Link href={`/devices/new?customer=${customer.id}`} className="btn-secondary">Add device</Link>
+              <Link href={editing ? `/customers/${customer.id}` : `/customers/${customer.id}?edit=1`} className="btn-secondary">
+                {editing ? "Done" : "Edit"}
+              </Link>
+            </>
+          )
+        }
+      />
+
+      <Card title="Customer" className="mb-6">
+        {editing ? (
+          <CustomerForm customer={customer} />
+        ) : (
+          <dl className="grid gap-4 sm:grid-cols-4">
+            <Field label="Primary contact">{customer.contact_name}</Field>
+            <Field label="Email">{customer.email}</Field>
+            <Field label="Phone">{customer.phone}</Field>
+            <Field label="Halo sync">{customer.halo_synced_at ? formatDate(customer.halo_synced_at) : customer.halo_client_id ? "Linked manually" : "Not linked"}</Field>
+            <div className="sm:col-span-4"><Field label="Notes">{customer.notes}</Field></div>
+          </dl>
+        )}
+      </Card>
+
+      <Card title={`Devices (${devices.length})`} padded={false} className="mb-6" actions={
+        devices.length > 0 && <Link href={`/labels?devices=${devices.map((d) => d.id).join(",")}`} className="text-xs font-medium text-indigo-600 hover:underline">Print all asset tags</Link>
+      }>
+        {devices.length === 0 ? (
+          <EmptyState title="No devices for this customer yet" />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="data-table">
+              <thead><tr><th>Asset tag</th><th>Device</th><th>Assigned to</th><th>Warranty</th><th>Status</th></tr></thead>
+              <tbody>
+                {devices.map((d) => (
+                  <tr key={d.id}>
+                    <td><Link href={`/devices/${d.id}`} className="font-mono font-medium hover:text-indigo-600">{d.asset_tag}</Link></td>
+                    <td>{[d.make, d.model].filter(Boolean).join(" ")}<div className="text-xs text-slate-500">{d.device_type}</div></td>
+                    <td className="text-slate-600">{d.assigned_to || "—"}</td>
+                    <td className="text-slate-600">{formatDate(d.warranty_expires)}</td>
+                    <td><Badge tone={DEVICE_STATUS_TONE[d.status]}>{STATUS_LABELS[d.status]}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Stock issued to this customer" padded={false}>
+        <MovementTable rows={movements} />
+      </Card>
+    </>
+  );
+}
