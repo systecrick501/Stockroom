@@ -3,7 +3,8 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { api } from "./api";
+import type { SupportContact } from "@/lib/labels";
+import { api, formValues } from "./api";
 
 export function RoleSelect({ userId, role, disabled }: { userId: number; role: string; disabled?: boolean }) {
   const router = useRouter();
@@ -139,6 +140,51 @@ export function PrefixForm({ prefix, next, canEdit }: { prefix: string; next: st
       <div className="pb-2 text-sm text-slate-500">Next tag: <span className="font-mono text-slate-800">{next}</span></div>
       {canEdit && <button className="btn-secondary">Save</button>}
       {msg && <span className="pb-2 text-sm text-slate-500">{msg}</span>}
+    </form>
+  );
+}
+
+export function SupportContactForm({ contact, canEdit }: { contact: SupportContact; canEdit: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="space-y-3"
+      onChange={() => { setError(""); setSaved(false); }}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setError("");
+        setSaved(false);
+        try {
+          await api("/api/settings", "PATCH", formValues(event.currentTarget));
+          setSaved(true);
+          router.refresh();
+        } catch (err) {
+          setError((err as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <p className="text-sm text-slate-600">
+        Customer asset tags show Systec Support and the asset ID. Blank contact fields and customer details never print.
+      </p>
+      <div>
+        <label className="field-label" htmlFor="support-phone">Support phone</label>
+        <input id="support-phone" name="support_phone" className="input" type="tel" autoComplete="off"
+          disabled={!canEdit || busy} maxLength={24} defaultValue={contact.phone} />
+      </div>
+      <div>
+        <label className="field-label" htmlFor="support-address">Support email or website</label>
+        <input id="support-address" name="support_address" className="input" autoCapitalize="none" autoComplete="off"
+          disabled={!canEdit || busy} maxLength={40} defaultValue={contact.address} />
+      </div>
+      {canEdit && <button className="btn-secondary" disabled={busy}>{busy ? "Saving…" : "Save contact info"}</button>}
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      {saved && <p role="status" className="text-sm text-emerald-700">Saved for future customer labels.</p>}
     </form>
   );
 }

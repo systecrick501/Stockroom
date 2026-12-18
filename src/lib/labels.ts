@@ -1,5 +1,32 @@
 import "server-only";
 import bwipjs from "bwip-js/node";
+import { sql } from "./db";
+import { text, ValidationError } from "./validate";
+
+export type SupportContact = { phone: string; address: string };
+
+export async function getSupportContact(): Promise<SupportContact> {
+  const rows = await sql<{ key: string; value: string }>(
+    "select key, value from app_settings where key in ('support_phone', 'support_address')",
+  );
+  const values = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  return { phone: values.support_phone ?? "", address: values.support_address ?? "" };
+}
+
+export function validateSupportContact(body: Record<string, unknown>): SupportContact {
+  if (typeof body.support_phone !== "string" || typeof body.support_address !== "string") {
+    throw new ValidationError("Provide both support fields. Leave unused fields blank.");
+  }
+  const phone = text(body, "support_phone", { max: 24, label: "Support phone" });
+  const address = text(body, "support_address", { max: 40, label: "Support email or website" });
+  if (phone && (!/^\+?[\d ().-]+(?: *(?:ext\.?|x) *\d+)?$/i.test(phone) || phone.replace(/\D/g, "").length < 7)) {
+    throw new ValidationError("Check the support phone number.");
+  }
+  if (address && !/^(?:[^\s@/:]+@|https?:\/\/)?[\w-]+(?:\.[\w-]+)+(?:\/[^\s@]*)?$/i.test(address)) {
+    throw new ValidationError("Enter a support email or website, or leave the field blank.");
+  }
+  return { phone, address };
+}
 
 /** Renders a QR code or Code 128 barcode as an SVG string, or null when the text can't be encoded. */
 export function codeSvg(text: string, kind: "qr" | "barcode"): string | null {

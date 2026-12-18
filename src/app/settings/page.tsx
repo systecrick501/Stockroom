@@ -1,10 +1,11 @@
 import { CheckCircle2, CircleDashed, PlugZap } from "lucide-react";
-import { IntegrationActions, NinjaFieldForm, PrefixForm, RoleSelect, TaxonomyManager } from "@/components/settings-forms";
+import { IntegrationActions, NinjaFieldForm, PrefixForm, RoleSelect, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { hasRole, pageViewer, ROLE_LABELS, type Role } from "@/lib/auth";
 import { one, sql } from "@/lib/db";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { haloStatus } from "@/lib/halo";
+import { getSupportContact } from "@/lib/labels";
 import { assetTagField, ninjaStatus } from "@/lib/ninja";
 import { nextAssetTag } from "@/lib/queries";
 
@@ -36,7 +37,7 @@ export default async function SettingsPage() {
       assets_created: number; assets_updated: number; message: string; triggered_by: string;
     }>("select id, started_at::text, status, clients_created, clients_updated, assets_created, assets_updated, message, triggered_by from halo_sync_runs order by started_at desc limit 5"),
   ]);
-  const [linked, ninjaLinked, ninjaRuns, ninjaField] = await Promise.all([
+  const [linked, ninjaLinked, ninjaRuns, ninjaField, supportContact] = await Promise.all([
     one<{ customers: number; devices: number }>(
       `select (select count(*)::int from customers where halo_client_id is not null) as customers,
               (select count(*)::int from devices where halo_asset_id is not null) as devices`,
@@ -53,6 +54,7 @@ export default async function SettingsPage() {
       devices_updated: number; tags_written: number; tag_errors: number; message: string; triggered_by: string;
     }>("select id, started_at::text, status, orgs_created, orgs_updated, devices_created, devices_updated, tags_written, tag_errors, message, triggered_by from ninja_sync_runs order by started_at desc limit 5"),
     assetTagField(),
+    getSupportContact(),
   ]);
 
   return (
@@ -228,6 +230,11 @@ export default async function SettingsPage() {
           <Card title="Asset tags">
             <PrefixForm prefix={prefix?.value ?? "AT-"} next={nextTag} canEdit={isAdmin} />
           </Card>
+          <div id="support-contact" className="scroll-mt-20">
+            <Card title="Systec support contact">
+              <SupportContactForm contact={supportContact} canEdit={isAdmin} />
+            </Card>
+          </div>
         </div>
       </div>
     </>

@@ -1,4 +1,5 @@
 import { sql } from "@/lib/db";
+import { validateSupportContact } from "@/lib/labels";
 import { FIELD_NAME_PATTERN } from "@/lib/ninja";
 import { route } from "@/lib/route";
 import { has, text, ValidationError } from "@/lib/validate";
@@ -12,6 +13,16 @@ async function save(key: string, value: string) {
 
 export const PATCH = route("admin", async ({ body }) => {
   const saved: Record<string, string> = {};
+  if (has(body, "support_phone") || has(body, "support_address")) {
+    const { phone, address } = validateSupportContact(body);
+    await sql(
+      `insert into app_settings (key, value) values ('support_phone', $1), ('support_address', $2)
+       on conflict (key) do update set value = excluded.value`,
+      [phone, address],
+    );
+    saved.support_phone = phone;
+    saved.support_address = address;
+  }
   if (has(body, "asset_tag_prefix")) {
     const prefix = text(body, "asset_tag_prefix", { required: true, max: 12, label: "Asset tag prefix" }).toUpperCase();
     if (!/^[A-Z0-9-]+$/.test(prefix)) throw new ValidationError("Use letters, numbers and dashes only");
