@@ -1,5 +1,6 @@
 import "server-only";
 import { one, sql } from "./db";
+import { matchesCode, type AssetResults } from "./scan";
 
 /**
  * HaloPSA REST API client (OAuth2 client credentials).
@@ -119,6 +120,9 @@ export type HaloAsset = {
   inventory_number?: string;
   key_field?: string;
   key_field2?: string;
+  key_field3?: string;
+  serial_number?: string;
+  fields?: { name?: string; value?: string; display?: string }[];
   client_id?: number;
   client_name?: string;
   site_name?: string;
@@ -130,6 +134,40 @@ function requireConfig(): HaloConfig {
   const config = readConfig();
   if (!config) throw new HaloError("Halo is not configured");
   return config;
+}
+
+/** Halo's free-text search is fuzzy; only show exact identifiers, not descriptions or notes. */
+export async function lookupHaloAsset(code: string): Promise<AssetResults> {
+  const data = await haloGet<{ assets: HaloAsset[]; record_count?: number }>(requireConfig(), "Asset", {
+    search: code,
+    includeassetfields: "true",
+    includeinactive: "true",
+    pageinate: "true",
+    page_size: String(PAGE_SIZE),
+    page_no: "1",
+  });
+  if (!Array.isArray(data.assets)) throw new HaloError("Invalid asset response");
+  const matches = [];
+  for (const asset of data.assets) {
+    if (!Number.isInteger(asset.id) || asset.id <= 0) continue;
+    const field = asset.fields?.find((f) => /^serial(?:[ _-]?(?:no\.?|number))?$/i.test(f.name ?? ""));
+    const serial = asset.serial_number || field?.value || field?.display;
+    const ids = [asset.inventory_number, serial, asset.key_field, asset.key_field2, asset.key_field3];
+    if (!ids.some((id) => matchesCode(code, id))) continue;
+    matches.push({
+      id: asset.id,
+      label: [asset.assettype_name, asset.key_field, asset.inactive && "Inactive"].filter(Boolean).join(" · "),
+      customer: asset.client_name,
+      tag: asset.inventory_number,
+      serial,
+    });
+  }
+  return {
+    matches: matches.slice(0, 10),
+    warning: (data.record_count ?? 0) > data.assets.length || matches.length > 10
+      ? "Only the first results were checked or shown. Verify in HaloPSA."
+      : undefined,
+  };
 }
 
 export async function testHaloConnection(): Promise<{ ok: true; clientCount: number }> {

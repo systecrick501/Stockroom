@@ -11,6 +11,7 @@ Stack: Next.js 15 (App Router, TypeScript), Tailwind CSS 4, Postgres (PGlite loc
 ```bash
 npm install
 npm run dev        # http://localhost:3000, uses an embedded PGlite database in .pglite/
+npm test           # offline barcode and provider contract tests
 ```
 
 Migrations in `migrations/` run automatically (locally on first query, in production during `npm run build`).
@@ -33,7 +34,28 @@ Locally the viewer is simulated from `cursor/identity.dev.ts` (an invented admin
   The preview build is always read-only.
 - **Reports**: stock value by category/location, most used items, stock issued by customer; CSV exports.
 
-## Integrations
+## Scanner API lookups
+
+Camera, USB and typed scans first use `GET /api/lookup?code=…` for local matches only. UPC-A and its
+zero-prefixed EAN-13 are equivalent for barcode matching. The camera stops on a successful decode to let
+the operator review the result. A lookup never saves a record or starts a sync.
+
+Staff and admins can explicitly request a second lookup from Scan. `POST /api/lookup` takes JSON
+`{ "source": "product" | "halo" | "ninja", "code": "…" }` from the signed-in app:
+
+- **Look up product** appears for unknown, check-digit-valid GTIN-8, UPC-A, EAN-13 or GTIN-14 codes.
+  Only that number goes to [UPCitemdb's free endpoint](https://www.upcitemdb.com/wp/docs/main/development/plan/).
+  No key needed; its IP-based limits are 100 requests/day and 6 lookups/minute. Exact matches prefill
+  name, description, barcode and an editable suggested SKU. Check the details and choose **Create item**
+  to save. No prices are imported. Manual entry stays available on a miss, quota limit or outage.
+- **Search HaloPSA** checks the first 100 asset search results for an exact inventory number, serial
+  or key-field match. Which serial fields Halo returns depends on the asset type and application access.
+- **Search NinjaOne** checks hardware serial numbers and the configured tag field using the computer-systems
+  and custom-fields reports, requesting at most 5,000 rows per report and excluding secure values.
+  Incomplete results show a warning. Each device lookup shows up to ten exact matches and links back
+  to local devices by provider ID. These searches never write to either service.
+
+## Device integrations
 
 Both are optional. Without their env vars the app works fully and Settings shows "Not configured".
 Secrets are app secrets bound to the published app; they never live in this repo.

@@ -4,25 +4,31 @@ import type { IScannerControls } from "@zxing/browser";
 import { Camera, CameraOff, Keyboard } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isRetailCode } from "@/lib/scan";
 import { api } from "./api";
 import { MovementForm } from "./movement-form";
+import { DeviceLookups, ProductLookup, type ScanOptions } from "./scan-lookups";
 
 type FoundItem = { id: number; sku: string; name: string; quantity: number; reorder_threshold: number; location: string | null };
-type FoundDevice = { id: number; asset_tag: string; make: string; model: string; serial_number: string; status: string; customer_name: string | null };
+type FoundDevice = {
+  id: number; asset_tag: string; make: string; model: string; serial_number: string;
+  status: string; customer_name: string | null; halo_asset_id: number | null; ninja_device_id: number | null;
+};
 type Lookup = { code: string; items: FoundItem[]; devices: FoundDevice[] };
 
 export function Scanner({
-  canEdit,
+  options,
   customers,
   devices,
 }: {
-  canEdit: boolean;
+  options: ScanOptions | null;
   customers: { id: number; name: string }[];
   devices: { id: number; asset_tag: string; label: string; customer_id: number | null }[];
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
-  const lastRef = useRef<{ code: string; at: number } | null>(null);
+  const cameraSession = useRef(0);
+  const requestId = useRef(0);
   const [active, setActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [manual, setManual] = useState("");
@@ -33,23 +39,29 @@ export function Scanner({
   const lookup = useCallback(async (raw: string) => {
     const code = raw.trim();
     if (!code) return;
-    const last = lastRef.current;
-    if (last && last.code === code && Date.now() - last.at < 2500) return;
-    lastRef.current = { code, at: Date.now() };
+    const current = ++requestId.current;
+    setResult(null);
+    if (code.length > 200) {
+      setLooking(false);
+      setError("Code too long. Scan the product barcode, serial number or asset tag.");
+      return;
+    }
     setLooking(true);
     setError(null);
     try {
       const data = await api<Omit<Lookup, "code">>(`/api/lookup?code=${encodeURIComponent(code)}`, "GET");
+      if (requestId.current !== current) return;
       setResult({ code, ...data });
       if (navigator.vibrate) navigator.vibrate(60);
     } catch (err) {
-      setError((err as Error).message);
+      if (requestId.current === current) setError((err as Error).message);
     } finally {
-      setLooking(false);
+      if (requestId.current === current) setLooking(false);
     }
   }, []);
 
   const stop = useCallback(() => {
+    cameraSession.current++;
     controlsRef.current?.stop();
     controlsRef.current = null;
     setActive(false);
@@ -61,18 +73,28 @@ export function Scanner({
       setCameraError("This browser can't open the camera here. Use HTTPS, or type / use a USB scanner below.");
       return;
     }
+    const session = ++cameraSession.current;
+    setActive(true);
     try {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      if (cameraSession.current !== session) return;
       const reader = new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 150 });
-      controlsRef.current = await reader.decodeFromConstraints(
+      const scanner = await reader.decodeFromConstraints(
         { video: { facingMode: { ideal: "environment" } } },
         videoRef.current!,
-        (res) => {
-          if (res) void lookup(res.getText());
+        (res, _, controls) => {
+          if (!res || cameraSession.current !== session) return;
+          // Hold this result for review; the next camera frame must not replace it.
+          controlsRef.current = controls;
+          stop();
+          void lookup(res.getText());
         },
       );
-      setActive(true);
+      // The first frame can resolve synchronously while the camera is still starting.
+      if (cameraSession.current === session) controlsRef.current = scanner;
+      else scanner.stop();
     } catch (err) {
+      if (cameraSession.current !== session) return;
       const name = (err as Error).name;
       setCameraError(
         name === "NotAllowedError"
@@ -88,8 +110,8 @@ export function Scanner({
   useEffect(() => stop, [stop]);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <div className="space-y-4">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="min-w-0 space-y-4">
         <div className="card overflow-hidden">
           <div className="relative aspect-[4/3] bg-slate-900">
             <video ref={videoRef} className={`h-full w-full object-cover ${active ? "" : "hidden"}`} muted playsInline />
@@ -121,7 +143,7 @@ export function Scanner({
           className="card flex gap-2 p-4"
           onSubmit={(e) => {
             e.preventDefault();
-            lastRef.current = null;
+            stop();
             void lookup(manual);
             setManual("");
           }}
@@ -141,15 +163,17 @@ export function Scanner({
         </form>
       </div>
 
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
         {!result && (
-          <div className="card p-8 text-center text-sm text-slate-500">Scan results appear here.</div>
+          <div role="status" className="card p-8 text-center text-sm text-slate-500">
+            {looking ? "Checking Stockroom…" : "Scan results appear here."}
+          </div>
         )}
         {result && (
-          <>
+          <div key={result.code} className="space-y-4 break-words">
             <div className="text-sm text-slate-500">
-              Scanned <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-800">{result.code}</span>
+              Scanned <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono break-all text-slate-800">{result.code}</span>
             </div>
             {result.items.map((item) => (
               <div key={item.id} className="card p-5">
@@ -163,7 +187,7 @@ export function Scanner({
                     <div className={`text-2xl font-semibold tabular-nums ${item.quantity <= item.reorder_threshold ? "text-amber-600" : ""}`}>{item.quantity}</div>
                   </div>
                 </div>
-                {canEdit && (
+                {options && (
                   <div className="mt-4 border-t border-slate-100 pt-4">
                     <MovementForm
                       key={item.id}
@@ -186,20 +210,29 @@ export function Scanner({
                 <div className="mt-1 font-mono text-lg font-semibold">{d.asset_tag}</div>
                 <div className="text-sm text-slate-600">{[d.make, d.model].filter(Boolean).join(" ")} · {d.customer_name ?? "Our stock"}</div>
                 <div className="text-xs text-slate-500">Serial {d.serial_number || "—"} · {d.status.replace("_", " ")}</div>
+                <div className="text-xs text-indigo-600">
+                  {[d.halo_asset_id && `HaloPSA #${d.halo_asset_id}`, d.ninja_device_id && `NinjaOne #${d.ninja_device_id}`].filter(Boolean).join(" · ")}
+                </div>
               </Link>
             ))}
+            {options && !result.items.length && !result.devices.length && isRetailCode(result.code) && (
+              <ProductLookup code={result.code} options={options} />
+            )}
+            {options && (!result.items.length || result.devices.length > 0) && (
+              <DeviceLookups code={result.code} options={options} />
+            )}
             {result.items.length === 0 && result.devices.length === 0 && (
               <div className="card p-5">
-                <p className="text-sm font-medium">Nothing matches this code.</p>
-                {canEdit && (
+                <p className="text-sm font-medium">No local match in Stockroom.</p>
+                {options && (
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Link href={`/items/new?barcode=${encodeURIComponent(result.code)}`} className="btn-primary">Create item with this barcode</Link>
-                    <Link href={`/devices/new?tag=${encodeURIComponent(result.code)}`} className="btn-secondary">Add as device asset tag</Link>
+                    {result.code.length <= 128 && <Link href={`/items/new?barcode=${encodeURIComponent(result.code)}`} className="btn-secondary">Create item manually</Link>}
+                    {result.code.length <= 64 && <Link href={`/devices/new?tag=${encodeURIComponent(result.code)}`} className="btn-secondary">Add as device asset tag</Link>}
                   </div>
                 )}
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
     </div>

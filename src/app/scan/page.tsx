@@ -2,25 +2,36 @@ import { Scanner } from "@/components/scanner";
 import { PageHeader } from "@/components/ui";
 import { hasRole, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { haloStatus } from "@/lib/halo";
+import { ninjaStatus } from "@/lib/ninja";
+import { listOptions } from "@/lib/queries";
 
 export default async function ScanPage() {
   const viewer = await pageViewer();
   const canEdit = hasRole(viewer, "staff");
-  const [customers, devices] = canEdit
+  const [customers, devices, categories, locations] = canEdit
     ? await Promise.all([
         sql<{ id: number; name: string }>("select id, name from customers order by name"),
         sql<{ id: number; asset_tag: string; label: string; customer_id: number | null }>(
           "select id, asset_tag, trim(make || ' ' || model) as label, customer_id from devices where status <> 'retired' order by asset_tag",
         ),
+        listOptions("categories"),
+        listOptions("locations"),
       ])
-    : [[], []];
+    : [[], [], [], []];
   return (
     <>
       <PageHeader
         title="Scan"
-        description="Scan an item barcode, label QR code or customer asset tag to look it up and record stock in or out."
+        description="Scan or type a barcode, SKU, serial number or asset tag to check Stockroom first."
       />
-      <Scanner canEdit={canEdit} customers={customers} devices={devices} />
+      <Scanner
+        customers={customers}
+        devices={devices}
+        options={canEdit ? {
+          categories, locations, halo: haloStatus().configured, ninja: ninjaStatus().configured,
+        } : null}
+      />
     </>
   );
 }

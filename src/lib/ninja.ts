@@ -1,6 +1,7 @@
 import "server-only";
 import { one, sql } from "./db";
 import { nextAssetTag } from "./queries";
+import { matchesCode, type AssetResults } from "./scan";
 
 /**
  * NinjaOne public API v2 client (OAuth2 client credentials).
@@ -154,10 +155,82 @@ function deviceType(nodeClass = ""): string {
   return nodeClass ? "Other" : "";
 }
 
-function cleanSerial(d: NinjaDevice): string {
-  const serial = (d.system?.serialNumber || d.system?.biosSerialNumber || "").trim();
+function cleanSerial(value?: string): string {
+  const serial = typeof value === "string" ? value.trim() : "";
   // Virtual machines and white-box PCs often report placeholders instead of a serial.
   return /^(0+|none|default string|to be filled by o\.e\.m\.|system serial number)$/i.test(serial) ? "" : serial;
+}
+
+type SystemRow = NonNullable<NinjaDevice["system"]> & {
+  deviceId: number;
+  name?: string;
+  assetSerialNumber?: string;
+};
+type TagRow = { deviceId: number; fields: Record<string, unknown> };
+
+// NinjaOne's text search doesn't guarantee matches on BIOS serials or custom fields.
+// Bound each on-demand report and report any omissions rather than returning a false negative.
+async function scanReport<T>(config: NinjaConfig, report: string, field?: string) {
+  const limit = 5000;
+  const params = new URLSearchParams({ pageSize: String(limit) });
+  if (field) {
+    params.set("fields", field);
+    params.set("showSecureValues", "false");
+  }
+  const response = await ninjaFetch(config, `queries/${report}?${params}`);
+  if (!response.ok) throw new NinjaError("Report unavailable");
+  const data: { results: T[]; cursor?: { count: number } } = await response.json();
+  if (!Array.isArray(data.results)) throw new NinjaError("Invalid report");
+  return {
+    rows: data.results,
+    truncated: (data.cursor?.count ?? 0) > data.results.length || data.results.length >= limit,
+  };
+}
+
+export async function lookupNinjaDevice(code: string, field: string): Promise<AssetResults> {
+  const config = requireConfig();
+  if (!FIELD_NAME_PATTERN.test(field)) throw new NinjaError("Invalid tag field");
+  await getToken(config);
+  const [systems, tags] = await Promise.allSettled([
+    scanReport<SystemRow>(config, "computer-systems"),
+    scanReport<TagRow>(config, "custom-fields", field),
+  ]);
+  if (systems.status === "rejected" && tags.status === "rejected") throw new NinjaError("Reports unavailable");
+
+  const warnings = [];
+  const matches: AssetResults["matches"] = [];
+  const byId = new Map<number, SystemRow>();
+  const byTag = new Map<number, string>();
+  if (systems.status === "fulfilled") {
+    for (const system of systems.value.rows) byId.set(system.deviceId, system);
+    if (systems.value.truncated) warnings.push("Serial search limited to the first report page.");
+  } else warnings.push("Could not check serial numbers.");
+  if (tags.status === "fulfilled") {
+    for (const row of tags.value.rows) {
+      const tag = row.fields?.[field];
+      if (typeof tag === "string") byTag.set(row.deviceId, tag);
+    }
+    if (tags.value.truncated) warnings.push("Tag search limited to the first report page.");
+  } else warnings.push("Could not check the asset tag field.");
+
+  for (const id of new Set([...byId.keys(), ...byTag.keys()])) {
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const system = byId.get(id);
+    const tag = byTag.get(id);
+    const serials = [system?.serialNumber, system?.biosSerialNumber, system?.assetSerialNumber]
+      .map(cleanSerial).filter(Boolean);
+    const serial = serials.find((value) => matchesCode(code, value));
+    if (!serial && !matchesCode(code, tag)) continue;
+    if (matches.length === 10) {
+      warnings.push("Showing the first 10 matches.");
+      break;
+    }
+    matches.push({
+      id, tag, serial: serial ?? serials[0],
+      label: [system?.name, system?.manufacturer, system?.model].filter(Boolean).join(" "),
+    });
+  }
+  return { matches, warning: warnings.join(" ") || undefined };
 }
 
 export async function testNinjaConnection(): Promise<{ ok: true; organizationCount: number }> {
@@ -263,7 +336,7 @@ export async function syncFromNinja(triggeredBy: string): Promise<NinjaSyncResul
       const customer = d.organizationId
         ? await one<{ id: number }>("select id from customers where ninja_org_id = $1", [d.organizationId])
         : null;
-      const serial = cleanSerial(d);
+      const serial = cleanSerial(d.system?.serialNumber || d.system?.biosSerialNumber);
       const hostname = (d.systemName || d.dnsName || d.displayName || "").trim();
       const lastContact = d.lastContact ? new Date(d.lastContact * 1000).toISOString() : null;
       const fill = [d.id, customer?.id ?? null, serial, hostname, d.system?.manufacturer ?? "", d.system?.model ?? "",
