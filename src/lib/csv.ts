@@ -86,6 +86,8 @@ export async function buildReport(report: ReportKey, params: URLSearchParams): P
         ["Halo asset ID", (r) => r.halo_asset_id],
         ["NinjaOne device ID", (r) => r.ninja_device_id],
         ["NinjaOne last contact (UTC)", (r) => r.ninja_last_contact && new Date(r.ninja_last_contact).toISOString()],
+        ["Replaced by", (r) => r.replaced_by_tag],
+        ["Replaces", (r) => r.replaces_tag],
       ]);
     }
   }

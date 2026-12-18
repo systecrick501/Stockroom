@@ -35,7 +35,10 @@ Locally the viewer is simulated from `cursor/identity.dev.ts` (an invented admin
   support contact**. Blank fields are omitted. Both codes still encode only the asset ID; stock items and
   unassigned devices retain their inventory labels.
 - **Customer devices**: asset tags (auto-numbered, configurable prefix), customer, status (active, in repair, in stock,
-  loaned, retired), warranty, full history timeline including parts used.
+  loaned, retired), warranty, full history timeline including parts used. When a device is retired, staff can
+  optionally record **Replaced by** (an existing device for the same customer, or a newly created one). The
+  successor shows **Replaces**, both histories log the link, and the devices list and CSV include those asset
+  tags. Replacement links stay in Stockroom and are never written to HaloPSA or NinjaOne.
 - **Users & roles**: Admin, Staff, Read-only. The first person to open the app becomes admin; others start read-only.
   The preview build is always read-only.
 - **Reports**: stock value by category/location, most used items, stock issued by customer; CSV exports.

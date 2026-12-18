@@ -53,6 +53,7 @@ function uniqueMessage(error: { constraint?: string; detail?: string }): string 
   if (c.includes("halo_asset_id")) return "Another device is already linked to that Halo asset";
   if (c.includes("ninja_device_id")) return "Another device is already linked to that NinjaOne device";
   if (c.includes("ninja_org_id")) return "Another customer is already linked to that NinjaOne organization";
+  if (c.includes("replaced_by_id")) return "That device already replaces another device";
   if (c.includes("name")) return "That name is already taken";
   return "That value is already in use";
 }

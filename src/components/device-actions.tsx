@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "./api";
@@ -12,10 +13,26 @@ const STATUSES = [
   { value: "retired", label: "Retired" },
 ];
 
-export function DeviceStatusForm({ deviceId, status }: { deviceId: number; status: string }) {
+type Candidate = { id: number; asset_tag: string; make: string; model: string; hostname: string };
+
+function candidateLabel(d: Candidate) {
+  const detail = [d.make, d.model].filter(Boolean).join(" ") || d.hostname;
+  return detail ? `${d.asset_tag} · ${detail}` : d.asset_tag;
+}
+
+export function DeviceStatusForm({
+  deviceId,
+  status,
+  candidates,
+}: {
+  deviceId: number;
+  status: string;
+  candidates: Candidate[];
+}) {
   const router = useRouter();
   const [next, setNext] = useState(status === "in_repair" ? "active" : "in_repair");
   const [note, setNote] = useState("");
+  const [replacedBy, setReplacedBy] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -24,8 +41,13 @@ export function DeviceStatusForm({ deviceId, status }: { deviceId: number; statu
     setBusy(true);
     setError(null);
     try {
-      await api(`/api/devices/${deviceId}`, "PATCH", { status: next, status_note: note });
+      await api(`/api/devices/${deviceId}`, "PATCH", {
+        status: next,
+        status_note: note,
+        ...(next === "retired" && replacedBy ? { replaced_by_id: Number(replacedBy) } : {}),
+      });
       setNote("");
+      setReplacedBy("");
       router.refresh();
     } catch (err) {
       setError((err as Error).message);
@@ -42,12 +64,73 @@ export function DeviceStatusForm({ deviceId, status }: { deviceId: number; statu
           {STATUSES.filter((s) => s.value !== status).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
       </div>
+      {next === "retired" && (
+        <div>
+          <label className="field-label" htmlFor="replaced-by">Replaced by (optional)</label>
+          <select id="replaced-by" className="input" value={replacedBy} onChange={(e) => setReplacedBy(e.target.value)}>
+            <option value="">No replacement recorded</option>
+            {candidates.map((d) => <option key={d.id} value={d.id}>{candidateLabel(d)}</option>)}
+          </select>
+          <p className="mt-1 text-xs text-slate-500">
+            Same customer only. You can also retire first, then{" "}
+            <Link href={`/devices/new?replaces=${deviceId}`} className="text-indigo-600 hover:underline">create the new device</Link>.
+          </p>
+        </div>
+      )}
       <div>
         <label className="field-label" htmlFor="status-note">Note</label>
         <input id="status-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (ticket, symptoms…)" />
       </div>
       {error && <p className="text-sm text-rose-600">{error}</p>}
       <button className="btn-primary w-full" disabled={busy}>Change status</button>
+    </form>
+  );
+}
+
+export function DeviceReplacementForm({
+  deviceId,
+  currentId,
+  candidates,
+}: {
+  deviceId: number;
+  currentId: number | null;
+  candidates: Candidate[];
+}) {
+  const router = useRouter();
+  const [value, setValue] = useState(currentId ? String(currentId) : "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        try {
+          await api(`/api/devices/${deviceId}`, "PATCH", { replaced_by_id: value ? Number(value) : null });
+          router.refresh();
+        } catch (err) {
+          setError((err as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <div>
+        <label className="field-label" htmlFor="set-replaced-by">Replaced by</label>
+        <select id="set-replaced-by" className="input" value={value} onChange={(e) => setValue(e.target.value)}>
+          <option value="">No replacement recorded</option>
+          {candidates.map((d) => <option key={d.id} value={d.id}>{candidateLabel(d)}</option>)}
+        </select>
+      </div>
+      <p className="text-xs text-slate-500">
+        Same customer only. Saved in Stockroom only, not Halo or NinjaOne.
+      </p>
+      <Link href={`/devices/new?replaces=${deviceId}`} className="btn-ghost w-full">Create the new device</Link>
+      {error && <p className="text-sm text-rose-600">{error}</p>}
+      <button className="btn-secondary w-full" disabled={busy}>{busy ? "Saving…" : "Save replacement"}</button>
     </form>
   );
 }

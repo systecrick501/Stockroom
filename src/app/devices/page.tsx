@@ -78,6 +78,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
                   <th>Customer</th>
                   <th>Assigned to</th>
                   <th>Warranty</th>
+                  <th>Replacement</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -106,6 +107,13 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
                     <td className="text-slate-600">{d.assigned_to || "—"}</td>
                     <td className={d.warranty_expires && d.warranty_expires < today && d.status !== "retired" ? "text-rose-600" : "text-slate-600"}>
                       {formatDate(d.warranty_expires)}
+                    </td>
+                    <td className="text-slate-600">
+                      {d.replaced_by_id ? (
+                        <span>Replaced by <Link href={`/devices/${d.replaced_by_id}`} className="font-mono hover:text-indigo-600">{d.replaced_by_tag}</Link></span>
+                      ) : d.replaces_id ? (
+                        <span>Replaces <Link href={`/devices/${d.replaces_id}`} className="font-mono hover:text-indigo-600">{d.replaces_tag}</Link></span>
+                      ) : "—"}
                     </td>
                     <td><Badge tone={DEVICE_STATUS_TONE[d.status]}>{STATUS_LABELS[d.status]}</Badge></td>
                   </tr>

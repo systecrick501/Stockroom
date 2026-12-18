@@ -31,11 +31,13 @@ export function DeviceForm({
   customers,
   suggestedTag,
   defaultCustomerId,
+  replaces,
 }: {
   device?: Device;
   customers: Option[];
   suggestedTag?: string;
   defaultCustomerId?: number;
+  replaces?: { id: number; asset_tag: string; customer_id: number | null; assigned_to: string; site: string; device_type: string };
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +53,10 @@ export function DeviceForm({
         await api(`/api/devices/${device.id}`, "PATCH", values);
         router.push(`/devices/${device.id}`);
       } else {
-        const { id } = await api<{ id: number }>("/api/devices", "POST", values);
+        const { id } = await api<{ id: number }>("/api/devices", "POST", {
+          ...values,
+          ...(replaces ? { replaces_id: replaces.id } : {}),
+        });
         router.push(`/devices/${id}`);
       }
       router.refresh();
@@ -63,6 +68,12 @@ export function DeviceForm({
 
   return (
     <form onSubmit={onSubmit} className="space-y-6">
+      {replaces && (
+        <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+          This device will replace <span className="font-mono font-medium text-slate-900">{replaces.asset_tag}</span>
+          {replaces.customer_id ? " for the same customer" : ""}. If that device is not retired yet, saving retires it.
+        </p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className="field-label" htmlFor="asset_tag">Asset tag</label>
@@ -70,14 +81,15 @@ export function DeviceForm({
         </div>
         <div>
           <label className="field-label" htmlFor="customer_id">Customer</label>
-          <select id="customer_id" name="customer_id" className="input" defaultValue={device?.customer_id ?? defaultCustomerId ?? ""}>
+          <select id="customer_id" name="customer_id" className="input" defaultValue={device?.customer_id ?? defaultCustomerId ?? ""} disabled={Boolean(replaces)}>
             <option value="">Unassigned (our stock)</option>
             {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+          {replaces && <input type="hidden" name="customer_id" value={replaces.customer_id ?? ""} />}
         </div>
         <div>
           <label className="field-label" htmlFor="device_type">Type</label>
-          <input id="device_type" name="device_type" list="device-types" className="input" defaultValue={device?.device_type ?? "Laptop"} />
+          <input id="device_type" name="device_type" list="device-types" className="input" defaultValue={device?.device_type ?? replaces?.device_type ?? "Laptop"} />
           <datalist id="device-types">{TYPES.map((t) => <option key={t} value={t} />)}</datalist>
         </div>
         {!device && (
@@ -88,7 +100,7 @@ export function DeviceForm({
               <option value="in_repair">In repair</option>
               <option value="in_stock">In stock</option>
               <option value="loaned">Loaned</option>
-              <option value="retired">Retired</option>
+              {!replaces && <option value="retired">Retired</option>}
             </select>
           </div>
         )}
@@ -110,11 +122,11 @@ export function DeviceForm({
         </div>
         <div>
           <label className="field-label" htmlFor="assigned_to">Assigned to</label>
-          <input id="assigned_to" name="assigned_to" className="input" defaultValue={device?.assigned_to} placeholder="Person or role" />
+          <input id="assigned_to" name="assigned_to" className="input" defaultValue={device?.assigned_to ?? replaces?.assigned_to} placeholder="Person or role" />
         </div>
         <div>
           <label className="field-label" htmlFor="site">Site / location</label>
-          <input id="site" name="site" className="input" defaultValue={device?.site} placeholder="Main Office" />
+          <input id="site" name="site" className="input" defaultValue={device?.site ?? replaces?.site} placeholder="Main Office" />
         </div>
         <div>
           <label className="field-label" htmlFor="halo_asset_id">Halo asset ID</label>
