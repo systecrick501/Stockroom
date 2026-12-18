@@ -150,11 +150,11 @@ function CustomerTag({ code, asset, canEdit, qr, bar, contact, layout }: {
   contact: SupportContact;
   layout: keyof typeof PRINT_CSS;
 }) {
-  const dimensions = layout === "roll" ? "h-[1.25in] w-[2.25in]" : "h-[1in] w-[2.625in]";
+  const dimensions = layout === "roll" ? "h-[1.25in] w-[2.25in] gap-x-2" : "h-[1in] w-[2.625in] gap-x-4";
   const name = printedHostname(asset.hostname);
   return (
-    <div className={`label ${dimensions} grid max-w-full grid-cols-[60%_1fr] break-inside-avoid items-center gap-x-1 rounded-md border border-dashed border-slate-300 bg-white px-1.5 py-[3px] text-center leading-none text-black print:border-transparent`}>
-      <div className="flex min-w-0 flex-col items-center gap-0.5">
+    <div className={`label ${dimensions} grid max-w-full grid-cols-[minmax(0,max-content)_minmax(0,max-content)] place-content-center break-inside-avoid items-center gap-y-1 rounded-md border border-dashed border-slate-300 bg-white px-1.5 py-[3px] text-center leading-none text-black print:border-transparent`}>
+      <div className="flex min-w-0 max-w-[1.28in] flex-col items-center gap-0.5">
         {/* Keep the original resolution and load even offscreen copies before printing. */}
         <Image src={systecLogo} alt="SysTec, LLC — I.T. Business Solutions" unoptimized loading="eager"
           className="h-auto w-[1.16in]" />
@@ -163,7 +163,7 @@ function CustomerTag({ code, asset, canEdit, qr, bar, contact, layout }: {
           <div className="max-w-full font-[Arial,sans-serif] text-[8.5px] [overflow-wrap:anywhere]">{contact.address}</div>
         )}
       </div>
-      <div className={`flex min-w-0 flex-col items-center gap-0.5 ${qr ? "row-span-2" : ""}`}>
+      <div className={`flex min-w-0 max-w-[0.9in] flex-col items-center gap-0.5 ${qr && bar ? "row-span-2" : ""}`}>
         <span className={`font-mono font-bold break-all ${code.length > 10 ? "text-[8px]" : "text-[12px]"}`}>{code}</span>
         {name ? (
           <div title={asset.hostname} className="max-w-full font-mono text-[9px] font-semibold break-all">
@@ -177,7 +177,7 @@ function CustomerTag({ code, asset, canEdit, qr, bar, contact, layout }: {
         {qr && <div className="mt-0.5 size-[0.54in] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />}
       </div>
       {bar && (
-        <div className={`h-[0.25in] px-1 [&>svg]:size-full ${qr ? "" : "col-span-2"}`} dangerouslySetInnerHTML={{ __html: bar }} />
+        <div className={`h-[0.25in] [contain:inline-size] [&>svg]:size-full ${qr ? "" : "col-span-2"}`} dangerouslySetInnerHTML={{ __html: bar }} />
       )}
     </div>
   );
