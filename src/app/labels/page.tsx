@@ -1,9 +1,11 @@
+import Image from "next/image";
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
 import { Card, PageHeader } from "@/components/ui";
 import { hasRole, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { codeSvg, getSupportContact, printedHostname, type SupportContact } from "@/lib/labels";
+import systecLogo from "./systec-logo.png";
 
 type CustomerAsset = { id: number; hostname: string };
 type Label = { key: string; code: string; title: string; subtitle: string; caption: string; customerAsset?: CustomerAsset };
@@ -88,7 +90,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
         />
         {contact && !contact.phone && !contact.address && (
           <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            Customer tags will print with “Systec Support” but no contact details.{" "}
+            Customer tags will print with the SysTec logo but no support contact details.{" "}
             {hasRole(viewer, "admin")
               ? <Link href="/settings#support-contact" className="font-medium underline">Add Systec contact info</Link>
               : "Ask an admin to add Systec contact info in Settings."}
@@ -150,36 +152,33 @@ function CustomerTag({ code, asset, canEdit, qr, bar, contact, layout }: {
 }) {
   const dimensions = layout === "roll" ? "h-[1.25in] w-[2.25in]" : "h-[1in] w-[2.625in]";
   const name = printedHostname(asset.hostname);
-  const showDetails = name || bar || contact.phone || contact.address;
   return (
-    <div className={`label ${dimensions} flex max-w-full flex-col break-inside-avoid rounded-md border border-dashed border-slate-300 bg-white px-2 py-1 text-black print:border-transparent`}>
-      <div className="flex items-center justify-between gap-2 border-b border-black pb-0.5 leading-none">
-        <div className="shrink-0 text-[13px] font-bold tracking-tight">
-          Systec <span className="text-[9px] font-medium tracking-normal uppercase">Support</span>
-        </div>
-        <span className={`font-mono font-bold break-all ${code.length > 14 ? "text-[8px]" : "text-[12px]"}`}>{code}</span>
-      </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center gap-2 pt-1">
-        {qr && <div className="size-[0.6in] shrink-0 [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />}
-        {(showDetails || canEdit) && (
-          <div className={`min-w-0 flex-1 space-y-0.5 text-center leading-none ${showDetails ? "" : "no-print"}`}>
-            {name ? (
-              <div title={asset.hostname} className={`font-mono font-bold ${name.length > 18 ? "text-[9px]" : "text-[11px]"}`}>
-                {name}
-              </div>
-            ) : canEdit && (
-              <Link href={`/devices/${asset.id}/edit#hostname`} className="no-print block text-[10px] font-medium text-indigo-700 underline">
-                Add computer name
-              </Link>
-            )}
-            {contact.phone && <div className="font-mono text-[10px]">{contact.phone}</div>}
-            {contact.address && (
-              <div className="font-mono text-[9px] [overflow-wrap:anywhere]">{contact.address}</div>
-            )}
-            {bar && <div className="h-[0.24in] px-1 [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: bar }} />}
-          </div>
+    <div className={`label ${dimensions} grid max-w-full grid-cols-[60%_1fr] break-inside-avoid items-center gap-x-1 rounded-md border border-dashed border-slate-300 bg-white px-1.5 py-[3px] text-center leading-none text-black print:border-transparent`}>
+      <div className="flex min-w-0 flex-col items-center gap-0.5">
+        {/* Keep the original resolution and load even offscreen copies before printing. */}
+        <Image src={systecLogo} alt="SysTec, LLC — I.T. Business Solutions" unoptimized loading="eager"
+          className="h-auto w-[1.16in]" />
+        {contact.phone && <div className="text-[10px] font-semibold tabular-nums">{contact.phone}</div>}
+        {contact.address && (
+          <div className="max-w-full font-[Arial,sans-serif] text-[8.5px] [overflow-wrap:anywhere]">{contact.address}</div>
         )}
       </div>
+      <div className={`flex min-w-0 flex-col items-center gap-0.5 ${qr ? "row-span-2" : ""}`}>
+        <span className={`font-mono font-bold break-all ${code.length > 10 ? "text-[8px]" : "text-[12px]"}`}>{code}</span>
+        {name ? (
+          <div title={asset.hostname} className="max-w-full font-mono text-[9px] font-semibold break-all">
+            {name}
+          </div>
+        ) : canEdit && (
+          <Link href={`/devices/${asset.id}/edit#hostname`} className="no-print text-[9px] font-medium text-indigo-700 underline">
+            Add computer name
+          </Link>
+        )}
+        {qr && <div className="mt-0.5 size-[0.54in] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />}
+      </div>
+      {bar && (
+        <div className={`h-[0.25in] px-1 [&>svg]:size-full ${qr ? "" : "col-span-2"}`} dangerouslySetInnerHTML={{ __html: bar }} />
+      )}
     </div>
   );
 }

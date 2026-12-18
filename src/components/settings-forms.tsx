@@ -170,7 +170,7 @@ export function SupportContactForm({ contact, canEdit }: { contact: SupportConta
       }}
     >
       <p className="text-sm text-slate-600">
-        Customer tags show Systec Support, the computer name and the asset ID. Blank fields and customer contact details never print.
+        Customer tags show the SysTec logo, computer name and asset ID. Blank fields and customer contact details never print.
       </p>
       <div>
         <label className="field-label" htmlFor="support-phone">Support phone</label>
