@@ -1,0 +1,108 @@
+import { notFound } from "next/navigation";
+import { CheckinForm } from "@/components/checkin-form";
+import { Badge, Card, Field, PageHeader, ReadOnlyNotice } from "@/components/ui";
+import { hasRole, pageViewer } from "@/lib/auth";
+import { getCheckoutSession } from "@/lib/checkout";
+import { formatDateTime } from "@/lib/format";
+
+export default async function CheckoutSessionPage({ params }: { params: Promise<{ id: string }> }) {
+  const viewer = await pageViewer();
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id <= 0) notFound();
+  const session = await getCheckoutSession(id);
+  if (!session) notFound();
+  const canEdit = hasRole(viewer, "staff");
+  const open = session.status === "open";
+
+  return (
+    <>
+      <PageHeader
+        back={{ href: "/checkout", label: "Checkouts" }}
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            Checkout #{session.id}
+            <Badge tone={open ? "amber" : "green"}>{open ? "Open" : "Closed"}</Badge>
+          </span>
+        }
+        description={session.kind === "onsite" ? "Onsite job" : session.reason}
+      />
+      <Card className="mb-6">
+        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Checked out by">{session.checked_out_by_name}</Field>
+          <Field label="Checked out">{formatDateTime(session.checked_out_at)}</Field>
+          <Field label="Customer">{session.customer_name}</Field>
+          <Field label="Ticket or PO">{session.reference}</Field>
+          <Field label="Device">{session.asset_tag}</Field>
+          <Field label="Reason">{session.reason}</Field>
+          {!open && <Field label="Checked in by">{session.checked_in_by_name}</Field>}
+          {!open && <Field label="Checked in">{formatDateTime(session.checked_in_at)}</Field>}
+        </dl>
+      </Card>
+
+      {open ? (
+        canEdit ? (
+          <CheckinForm sessionId={session.id} lines={session.lines} />
+        ) : (
+          <>
+            <ReadOnlyNotice />
+            <ItemTable lines={session.lines} closed={false} />
+          </>
+        )
+      ) : (
+        <Card title="Used vs returned" padded={false}>
+          <div className="grid gap-4 border-b border-slate-100 px-5 py-4 sm:grid-cols-3">
+            <div>
+              <div className="text-xs text-slate-500">Taken</div>
+              <div className="text-2xl font-semibold tabular-nums">{session.quantity_out}</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Used</div>
+              <div className="text-2xl font-semibold tabular-nums text-amber-700">{session.quantity_used}</div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Returned</div>
+              <div className="text-2xl font-semibold tabular-nums text-emerald-700">{session.quantity_returned}</div>
+            </div>
+          </div>
+          <ItemTable lines={session.lines} closed />
+        </Card>
+      )}
+    </>
+  );
+}
+
+function ItemTable({
+  lines,
+  closed,
+}: {
+  lines: { item_id: number; sku: string; name: string; quantity_out: number; quantity_returned: number; quantity_used: number }[];
+  closed: boolean;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Taken</th>
+            {closed && <th>Returned</th>}
+            {closed && <th>Used</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((line) => (
+            <tr key={line.item_id}>
+              <td>
+                <div className="font-medium">{line.name}</div>
+                <div className="font-mono text-xs text-slate-500">{line.sku}</div>
+              </td>
+              <td className="tabular-nums">{line.quantity_out}</td>
+              {closed && <td className="tabular-nums">{line.quantity_returned}</td>}
+              {closed && <td className="tabular-nums">{line.quantity_used}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

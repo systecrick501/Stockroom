@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Scanner } from "@/components/scanner";
 import { PageHeader } from "@/components/ui";
 import { hasRole, pageViewer } from "@/lib/auth";
@@ -26,6 +27,12 @@ export default async function ScanPage() {
       <PageHeader
         title="Scan"
         description="Scan or type a barcode, SKU, serial number or asset tag to check Stockroom first."
+        actions={
+          <>
+            <Link href="/checkout" className="btn-secondary">Open checkouts</Link>
+            {canEdit && <Link href="/checkout/new" className="btn-primary">Start checkout</Link>}
+          </>
+        }
       />
       <Scanner
         customers={customers}
