@@ -28,8 +28,11 @@ export type AccountInviteRow = {
 };
 
 export async function listAccounts(): Promise<AccountRow[]> {
+  const passwordSelect = isSelfHostedAuth()
+    ? "(password_hash is not null) as has_password"
+    : "false as has_password";
   const rows = await sql<Omit<AccountRow, "role"> & { role: string }>(
-    `select id, name, email, kind, role, active, (password_hash is not null) as has_password,
+    `select id, name, email, kind, role, active, ${passwordSelect},
             last_seen_at::text, created_at::text
      from app_users
      order by active desc, role = 'admin' desc, name, email`,
