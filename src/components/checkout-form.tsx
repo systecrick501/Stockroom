@@ -1,10 +1,12 @@
 "use client";
 
-import { Minus, Plus, Search, Trash2 } from "lucide-react";
+import type { IScannerControls } from "@zxing/browser";
+import { Camera, CameraOff, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
-import { RapidScanner } from "./rapid-scanner";
+
+const SAME_CODE_MS = 1500;
 
 type Customer = { id: number; name: string };
 type Device = { id: number; asset_tag: string; label: string; customer_id: number | null };
@@ -33,6 +35,15 @@ export function CheckoutForm({
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const controlsRef = useRef<IScannerControls | null>(null);
+  const cameraSession = useRef(0);
+  const lastScan = useRef({ code: "", at: 0 });
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+
   const visibleDevices = devices.filter((d) => !customerId || d.customer_id === Number(customerId));
 
   const filteredItems = useMemo(() => {
@@ -82,6 +93,60 @@ export function CheckoutForm({
     }
   }, [addItem]);
 
+  const addCodeRef = useRef(addCode);
+  addCodeRef.current = addCode;
+
+  const stopCamera = useCallback(() => {
+    cameraSession.current++;
+    controlsRef.current?.stop();
+    controlsRef.current = null;
+    setCameraActive(false);
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    setCameraError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Camera access isn't available here (browsers require HTTPS on phones/LAN). Type a name or use a USB scanner instead.");
+      return;
+    }
+    const session = ++cameraSession.current;
+    setCameraActive(true);
+    try {
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      if (cameraSession.current !== session) return;
+      const reader = new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 150 });
+      const scanner = await reader.decodeFromConstraints(
+        { video: { facingMode: { ideal: "environment" } } },
+        videoRef.current!,
+        (res) => {
+          if (!res || cameraSession.current !== session) return;
+          const code = res.getText().trim();
+          if (!code) return;
+          const now = Date.now();
+          if (code === lastScan.current.code && now - lastScan.current.at < SAME_CODE_MS) return;
+          lastScan.current = { code, at: now };
+          void addCodeRef.current(code);
+          if (navigator.vibrate) navigator.vibrate(40);
+        },
+      );
+      if (cameraSession.current === session) controlsRef.current = scanner;
+      else scanner.stop();
+    } catch (err) {
+      if (cameraSession.current !== session) return;
+      const name = (err as Error).name;
+      setCameraError(
+        name === "NotAllowedError"
+          ? "Camera permission was denied. Allow camera access in your browser settings and try again."
+          : name === "NotFoundError"
+            ? "No camera was found on this device."
+            : "Couldn't start the camera.",
+      );
+      stopCamera();
+    }
+  }, [stopCamera]);
+
+  useEffect(() => stopCamera, [stopCamera]);
+
   function setQuantity(itemId: number, quantity: number) {
     setLines((current) =>
       current.map((line) => (line.item_id === itemId ? { ...line, quantity: Math.max(1, quantity) } : line)),
@@ -89,6 +154,7 @@ export function CheckoutForm({
   }
 
   async function processCheckout() {
+    stopCamera();
     setSaving(true);
     setError(null);
     try {
@@ -115,30 +181,71 @@ export function CheckoutForm({
       <div className="min-w-0 space-y-4">
         <div className="card overflow-hidden">
           <div className="border-b border-slate-100 p-4">
-            <label className="field-label" htmlFor="checkout-item-search">Quick pick items</label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                id="checkout-item-search"
-                type="search"
-                className="input pl-9"
-                placeholder="Type an item name, SKU, or barcode…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && filteredItems.length === 1) {
-                    e.preventDefault();
-                    addItem(filteredItems[0]);
-                    setQuery("");
-                  }
-                }}
-                disabled={saving}
-              />
+            <label className="field-label" htmlFor="checkout-item-search">Quick pick &amp; scan</label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  ref={searchInputRef}
+                  id="checkout-item-search"
+                  type="search"
+                  autoFocus
+                  className="input pl-9"
+                  placeholder="Search by name, SKU, or scan barcode…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const trimmed = query.trim();
+                      if (!trimmed) return;
+                      if (filteredItems.length === 1) {
+                        addItem(filteredItems[0]);
+                      } else {
+                        void addCode(trimmed);
+                      }
+                      setQuery("");
+                      searchInputRef.current?.focus();
+                    }
+                  }}
+                  disabled={saving}
+                />
+              </div>
+              {cameraActive ? (
+                <button type="button" className="btn-secondary shrink-0" onClick={stopCamera}>
+                  <CameraOff className="h-4 w-4" />
+                  <span className="hidden sm:inline">Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-secondary shrink-0"
+                  onClick={() => void startCamera()}
+                  disabled={saving}
+                  title="Scan barcode with camera"
+                >
+                  <Camera className="h-4 w-4" />
+                  <span className="hidden sm:inline">Scan</span>
+                </button>
+              )}
             </div>
+            {cameraError && (
+              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{cameraError}</p>
+            )}
           </div>
+
+          {cameraActive && (
+            <div className="relative aspect-[16/9] border-b border-slate-100 bg-slate-900">
+              <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
+              <div className="pointer-events-none absolute inset-0 grid place-items-center">
+                <div className="h-1/2 w-3/4 rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.35)]" />
+              </div>
+            </div>
+          )}
+
           {filteredItems.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-slate-500">
-              {items.length === 0 ? "No in-stock items available." : `No in-stock items match "${query.trim()}".`}
+              {items.length === 0 ? "No in-stock items available." : `No in-stock items match "${query.trim()}". Press Enter to look up a barcode.`}
             </p>
           ) : (
             <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
@@ -232,7 +339,6 @@ export function CheckoutForm({
             </div>
           )}
         </div>
-        <RapidScanner onCode={addCode} disabled={saving} />
       </div>
 
       <div className="min-w-0 space-y-4">
