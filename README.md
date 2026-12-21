@@ -22,6 +22,29 @@ Migrations in `migrations/` run automatically (locally on first query, in produc
 
 Locally the viewer is simulated from `cursor/identity.dev.ts` (an invented admin). Never edit `cursor/identity.ts`.
 
+When `DATABASE_URL` is set, Stockroom talks to standard Postgres through `pg` and does not use PGlite.
+Grok Build publish sets `DATABASE_URL` for the app database. Docker Compose does the same with `postgres:16-alpine`.
+
+## Run with Docker
+
+```bash
+cp .env.example .env    # optional; Compose has the same defaults
+docker compose up --build
+```
+
+The app listens on http://localhost:3000 and stores data in the `stockroom-pg` volume. The container runs
+`scripts/migrate.mjs` on start, then the Next.js standalone server. Change `POSTGRES_PASSWORD` before any
+shared deploy. Halo and NinjaOne stay optional: put their env vars in `.env` if you want those lookups.
+
+**Sign-in:** Grok Build hosting injects a verified identity header; Stockroom never sees a password.
+Local `npm run dev` simulates Dev Viewer. Self-hosted Docker has no Grok Build gate, so Compose sets
+`STOCKROOM_SELF_HOSTED=1` and refuses that simulated viewer. Until a real identity proxy is in front of
+the container, pages show the sign-in notice. Do not unset that flag on a reachable host: without it,
+every visitor would be treated as the local admin.
+
+Grok Build publish still uses `npm run build` and `next start`. `output: "standalone"` only adds the
+smaller server bundle the Dockerfile copies.
+
 ## Features
 
 - **Items**: SKU, barcode, category, location, quantity, reorder threshold/quantity, cost, supplier, archive.

@@ -64,10 +64,21 @@ async function resolveViewer(identity: VerifiedIdentity): Promise<Viewer> {
   };
 }
 
+function selfHosted(): boolean {
+  return process.env.STOCKROOM_SELF_HOSTED?.trim() === "1";
+}
+
+/** Simulated local viewers are for `npm run dev` only. Self-hosted Docker has no Grok Build gate. */
+function acceptedIdentity(identity: Awaited<ReturnType<typeof getIdentity>>) {
+  if (!identity.verified) return null;
+  if (identity.simulated && selfHosted()) return null;
+  return identity;
+}
+
 /** The signed-in viewer for a server component, or null when nobody is signed in. */
 export const currentViewer = cache(async (): Promise<Viewer | null> => {
-  const identity = await getIdentity(await headers());
-  if (!identity.verified) return null;
+  const identity = acceptedIdentity(await getIdentity(await headers()));
+  if (!identity) return null;
   return resolveViewer(identity);
 });
 
@@ -99,8 +110,8 @@ function crossSite(request: Request): boolean {
 /** For route handlers: the viewer if they hold at least `min`, else an error Response to return. */
 export async function authorize(request: Request, min: Role): Promise<Viewer | Response> {
   if (crossSite(request)) return errorResponse(403, "Cross-site request refused");
-  const identity = await getIdentity(request);
-  if (!identity.verified) return errorResponse(401, "Sign in required");
+  const identity = acceptedIdentity(await getIdentity(request));
+  if (!identity) return errorResponse(401, "Sign in required");
   const viewer = await resolveViewer(identity);
   if (!hasRole(viewer, min)) {
     return errorResponse(
