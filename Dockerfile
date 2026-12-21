@@ -22,8 +22,8 @@ RUN apk add --no-cache libc6-compat \
   && addgroup -S stockroom \
   && adduser -S stockroom -G stockroom
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next-prod/standalone ./
-COPY --from=builder /app/.next-prod/static ./.next-prod/static
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/migrations ./migrations
 COPY --from=builder /app/scripts/migrate.mjs ./scripts/migrate.mjs
 COPY --from=builder /app/scripts/docker-entrypoint.sh ./scripts/docker-entrypoint.sh
