@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --conditions=react-server --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
@@ -30,6 +31,7 @@
     "eslint": "^9",
     "eslint-config-next": "15.5.31",
     "tailwindcss": "^4",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }

@@ -1,0 +1,67 @@
+export type CheckoutKind = "onsite" | "other";
+
+export type CheckoutLineInput = { item_id: number; quantity: number };
+
+export class CheckoutError extends Error {}
+
+export function usedQuantity(quantityOut: number, quantityReturned: number): number {
+  return quantityOut - quantityReturned;
+}
+
+export function checkoutReason(kind: CheckoutKind, reason: string, customerName?: string | null): string {
+  if (kind === "other") return reason;
+  return customerName ? `Onsite job · ${customerName}` : "Onsite job";
+}
+
+export function mergeCheckoutLines(lines: CheckoutLineInput[]): CheckoutLineInput[] {
+  const merged = new Map<number, number>();
+  for (const line of lines) {
+    if (!Number.isInteger(line.item_id) || line.item_id < 1) {
+      throw new CheckoutError("Each checkout line needs an item.");
+    }
+    if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+      throw new CheckoutError("Checkout quantities must be at least 1.");
+    }
+    merged.set(line.item_id, (merged.get(line.item_id) ?? 0) + line.quantity);
+  }
+  if (merged.size === 0) throw new CheckoutError("Scan at least one item before processing checkout.");
+  return [...merged.entries()].map(([item_id, quantity]) => ({ item_id, quantity }));
+}
+
+export function validateReturnQuantity(quantityOut: number, quantityReturned: number) {
+  if (!Number.isInteger(quantityReturned) || quantityReturned < 0) {
+    throw new CheckoutError("Returned quantity must be zero or more.");
+  }
+  if (quantityReturned > quantityOut) {
+    throw new CheckoutError("Cannot return more than was checked out.");
+  }
+}
+
+export type NamedItem = { name: string; sku: string; barcode?: string | null };
+
+/** LIKE pattern for a typed name, with % and _ treated as ordinary characters. */
+export function checkoutSearchPattern(query: string): string {
+  const escaped = query.trim().slice(0, 200).toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
+  return `%${escaped}%`;
+}
+
+/**
+ * Exact barcode or SKU wins. A typed name adds the item when only one row matches,
+ * and otherwise returns the list so the person can pick.
+ */
+export function matchCheckoutQuery<T extends NamedItem>(query: string, items: T[]): { exact: T | null; matches: T[] } {
+  const q = query.trim().toLowerCase().slice(0, 200);
+  if (!q) return { exact: null, matches: [] };
+  const codeHits = items.filter(
+    (item) => item.sku.toLowerCase() === q || (item.barcode ?? "").toLowerCase() === q,
+  );
+  if (codeHits.length === 1) return { exact: codeHits[0], matches: codeHits };
+  if (codeHits.length > 1) return { exact: null, matches: codeHits };
+  const nameHits = items.filter((item) => item.name.toLowerCase() === q);
+  if (nameHits.length === 1) return { exact: nameHits[0], matches: nameHits };
+  const matches = items.filter((item) => {
+    const barcode = (item.barcode ?? "").toLowerCase();
+    return item.name.toLowerCase().includes(q) || item.sku.toLowerCase().includes(q) || barcode.includes(q);
+  });
+  return { exact: matches.length === 1 ? matches[0] : null, matches };
+}

@@ -137,11 +137,93 @@ function deviceFields(body: Body) {
   };
 }
 
+type Query = <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
+
+type DeviceLock = {
+  id: number;
+  asset_tag: string;
+  customer_id: number | null;
+  status: DeviceStatus;
+  replaced_by_id: number | null;
+};
+
+async function lockDevice(q: Query, id: number): Promise<DeviceLock> {
+  const [row] = await q<DeviceLock>(
+    "select id, asset_tag, customer_id, status, replaced_by_id from devices where id = $1 for update",
+    [id],
+  );
+  if (!row) throw new ValidationError("Device not found");
+  return row;
+}
+
+async function logDeviceEvent(
+  q: Query,
+  deviceId: number,
+  eventType: string,
+  note: string,
+  viewer: Viewer,
+  statuses?: { from?: string | null; to?: string | null },
+) {
+  await q(
+    `insert into device_events (device_id, event_type, from_status, to_status, note, user_sub, user_name)
+     values ($1, $2, $3, $4, $5, $6, $7)`,
+    [deviceId, eventType, statuses?.from ?? null, statuses?.to ?? null, note, viewer.sub, viewer.name],
+  );
+}
+
+async function unlinkReplacement(q: Query, retired: DeviceLock, viewer: Viewer) {
+  if (!retired.replaced_by_id) return;
+  const [successor] = await q<{ id: number; asset_tag: string }>(
+    "select id, asset_tag from devices where id = $1",
+    [retired.replaced_by_id],
+  );
+  await q("update devices set replaced_by_id = null, updated_at = now() where id = $1", [retired.id]);
+  await logDeviceEvent(q, retired.id, "replacement", `Replacement link to ${successor?.asset_tag ?? "another device"} removed`, viewer);
+  if (successor) {
+    await logDeviceEvent(q, successor.id, "replacement", `No longer replaces ${retired.asset_tag}`, viewer);
+  }
+  retired.replaced_by_id = null;
+}
+
+async function linkReplacement(q: Query, retiredId: number, successorId: number, viewer: Viewer) {
+  if (retiredId === successorId) throw new ValidationError("A device cannot replace itself");
+  const first = Math.min(retiredId, successorId);
+  const second = Math.max(retiredId, successorId);
+  await lockDevice(q, first);
+  await lockDevice(q, second);
+  const retired = await lockDevice(q, retiredId);
+  const successor = await lockDevice(q, successorId);
+  if (retired.status !== "retired") throw new ValidationError("Only a retired device can have a replacement");
+  if (successor.status === "retired") throw new ValidationError("Pick a device that is not retired");
+  if (retired.customer_id !== successor.customer_id) {
+    throw new ValidationError("The replacement must belong to the same customer");
+  }
+  const [taken] = await q<{ asset_tag: string }>(
+    "select asset_tag from devices where replaced_by_id = $1 and id <> $2",
+    [successorId, retiredId],
+  );
+  if (taken) throw new ValidationError(`${successor.asset_tag} already replaces ${taken.asset_tag}`);
+  if (retired.replaced_by_id === successorId) return;
+  if (retired.replaced_by_id) await unlinkReplacement(q, retired, viewer);
+  await q("update devices set replaced_by_id = $2, updated_at = now() where id = $1", [retiredId, successorId]);
+  await logDeviceEvent(q, retiredId, "replacement", `Replaced by ${successor.asset_tag}`, viewer);
+  await logDeviceEvent(q, successorId, "replacement", `Replaces ${retired.asset_tag}`, viewer);
+}
+
 export async function createDevice(body: Body, viewer: Viewer) {
   const f = deviceFields(body);
   const status = oneOf(body, "status", DEVICE_STATUSES, "Status");
+  const replacesId = integer(body, "replaces_id", { min: 1, label: "Replaces" });
   await optionalRef("customers", f.customer_id);
   return transaction(async (q) => {
+    let predecessor: DeviceLock | null = null;
+    if (replacesId) {
+      predecessor = await lockDevice(q, replacesId);
+      if (predecessor.customer_id !== f.customer_id) {
+        throw new ValidationError("The replacement must belong to the same customer");
+      }
+      if (status === "retired") throw new ValidationError("A replacement device cannot be created as retired");
+    }
     const [row] = await q<{ id: number }>(
       `insert into devices (asset_tag, customer_id, device_type, make, model, serial_number, status, assigned_to, site,
                             purchase_date, warranty_expires, notes, halo_asset_id, hostname, ninja_device_id)
@@ -154,6 +236,16 @@ export async function createDevice(body: Body, viewer: Viewer) {
        values ($1, 'created', $2, 'Device added', $3, $4)`,
       [row.id, status, viewer.sub, viewer.name],
     );
+    if (predecessor) {
+      if (predecessor.status !== "retired") {
+        await q("update devices set status = 'retired', updated_at = now() where id = $1", [predecessor.id]);
+        await logDeviceEvent(q, predecessor.id, "status_change", "Retired for replacement", viewer, {
+          from: predecessor.status,
+          to: "retired",
+        });
+      }
+      await linkReplacement(q, predecessor.id, row.id, viewer);
+    }
     return { id: row.id };
   });
 }
@@ -178,15 +270,32 @@ export async function updateDevice(id: number, body: Body, viewer: Viewer) {
     if (!current) throw new ValidationError("Device not found");
     const note = text(body, "status_note", { max: 500, label: "Note" });
 
+    if (has(body, "replaced_by_id") && !has(body, "status") && !has(body, "asset_tag")) {
+      if (current.status !== "retired") throw new ValidationError("Only a retired device can have a replacement");
+      const successorId = integer(body, "replaced_by_id", { min: 1, label: "Replaced by" });
+      const retired = await lockDevice(q, id);
+      if (successorId === null) await unlinkReplacement(q, retired, viewer);
+      else await linkReplacement(q, id, successorId, viewer);
+      return { id };
+    }
+
     if (has(body, "status") && !has(body, "asset_tag")) {
       const status = oneOf(body, "status", DEVICE_STATUSES, "Status");
       if (status === current.status) throw new ValidationError("Device already has that status");
+      const successorId = status === "retired" ? integer(body, "replaced_by_id", { min: 1, label: "Replaced by" }) : null;
+      if (has(body, "replaced_by_id") && status !== "retired") {
+        throw new ValidationError("A replacement can only be set when retiring a device");
+      }
       await q("update devices set status = $2, updated_at = now() where id = $1", [id, status]);
       await q(
         `insert into device_events (device_id, event_type, from_status, to_status, note, user_sub, user_name)
          values ($1, 'status_change', $2, $3, $4, $5, $6)`,
         [id, current.status, status, note, viewer.sub, viewer.name],
       );
+      if (current.status === "retired" && status !== "retired") {
+        await unlinkReplacement(q, await lockDevice(q, id), viewer);
+      }
+      if (successorId) await linkReplacement(q, id, successorId, viewer);
       return { id };
     }
 
@@ -194,6 +303,15 @@ export async function updateDevice(id: number, body: Body, viewer: Viewer) {
     if (f.customer_id !== null) {
       const [c] = await q("select 1 from customers where id = $1", [f.customer_id]);
       if (!c) throw new ValidationError("Unknown customer");
+    }
+    if (f.customer_id !== (current.customer_id as number | null)) {
+      const retired = await lockDevice(q, id);
+      if (retired.replaced_by_id) await unlinkReplacement(q, retired, viewer);
+      const [asSuccessor] = await q<{ id: number; asset_tag: string }>(
+        "select id, asset_tag from devices where replaced_by_id = $1",
+        [id],
+      );
+      if (asSuccessor) await unlinkReplacement(q, await lockDevice(q, asSuccessor.id), viewer);
     }
     await q(
       `update devices set asset_tag = $2, customer_id = $3, device_type = $4, make = $5, model = $6, serial_number = $7,
@@ -236,17 +354,15 @@ function customerFields(body: Body) {
     email: text(body, "email", { max: 200 }),
     phone: text(body, "phone", { max: 50 }),
     notes: text(body, "notes", { max: 4000 }),
-    halo_client_id: integer(body, "halo_client_id", { min: 1, label: "Halo client ID" }),
-    ninja_org_id: integer(body, "ninja_org_id", { min: 1, label: "NinjaOne organization ID" }),
   };
 }
 
 export async function createCustomer(body: Body) {
   const f = customerFields(body);
   const row = await one<{ id: number }>(
-    `insert into customers (name, contact_name, email, phone, notes, halo_client_id, ninja_org_id)
-     values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-    [f.name, f.contact_name, f.email, f.phone, f.notes, f.halo_client_id, f.ninja_org_id],
+    `insert into customers (name, contact_name, email, phone, notes)
+     values ($1, $2, $3, $4, $5) returning id`,
+    [f.name, f.contact_name, f.email, f.phone, f.notes],
   );
   return { id: row!.id };
 }
@@ -254,10 +370,9 @@ export async function createCustomer(body: Body) {
 export async function updateCustomer(id: number, body: Body) {
   const f = customerFields(body);
   const row = await one(
-    `update customers set name = $2, contact_name = $3, email = $4, phone = $5, notes = $6, halo_client_id = $7,
-       ninja_org_id = $8, updated_at = now()
+    `update customers set name = $2, contact_name = $3, email = $4, phone = $5, notes = $6, updated_at = now()
      where id = $1 returning id`,
-    [id, f.name, f.contact_name, f.email, f.phone, f.notes, f.halo_client_id, f.ninja_org_id],
+    [id, f.name, f.contact_name, f.email, f.phone, f.notes],
   );
   if (!row) throw new ValidationError("Customer not found");
   return { id };

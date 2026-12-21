@@ -76,7 +76,20 @@ export type DeviceRow = {
   ninja_offline: boolean | null;
   ninja_tag_written: string | null;
   ninja_tag_error: string | null;
+  replaced_by_id: number | null;
+  replaced_by_tag: string | null;
+  replaces_id: number | null;
+  replaces_tag: string | null;
   updated_at: string;
+};
+
+export type ReplacementCandidate = {
+  id: number;
+  asset_tag: string;
+  make: string;
+  model: string;
+  hostname: string;
+  status: DeviceStatus;
 };
 
 export type DeviceStatus = "active" | "in_repair" | "in_stock" | "loaned" | "retired";
@@ -212,9 +225,12 @@ const DEVICE_SELECT = `
   select d.id, d.asset_tag, d.customer_id, c.name as customer_name, d.device_type, d.make, d.model, d.serial_number,
          d.hostname, d.status, d.assigned_to, d.site, d.purchase_date::text, d.warranty_expires::text, d.notes, d.halo_asset_id,
          d.halo_synced_at::text, d.ninja_device_id, d.ninja_synced_at::text, d.ninja_last_contact::text, d.ninja_offline,
-         d.ninja_tag_written, d.ninja_tag_error, d.updated_at::text
+         d.ninja_tag_written, d.ninja_tag_error, d.replaced_by_id, rb.asset_tag as replaced_by_tag,
+         pred.id as replaces_id, pred.asset_tag as replaces_tag, d.updated_at::text
   from devices d
-  left join customers c on c.id = d.customer_id`;
+  left join customers c on c.id = d.customer_id
+  left join devices rb on rb.id = d.replaced_by_id
+  left join devices pred on pred.replaced_by_id = d.id`;
 
 export type DeviceFilter = { q?: string; customerId?: number; status?: string };
 
@@ -225,7 +241,7 @@ export async function listDevices(filter: DeviceFilter = {}): Promise<DeviceRow[
     params.push(`%${filter.q.toLowerCase()}%`);
     const p = `$${params.length}`;
     where.push(
-      `(lower(d.asset_tag) like ${p} or lower(d.serial_number) like ${p} or lower(d.hostname) like ${p} or lower(d.model) like ${p} or lower(d.make) like ${p} or lower(d.assigned_to) like ${p} or lower(coalesce(c.name, '')) like ${p})`,
+      `(lower(d.asset_tag) like ${p} or lower(d.serial_number) like ${p} or lower(d.hostname) like ${p} or lower(d.model) like ${p} or lower(d.make) like ${p} or lower(d.assigned_to) like ${p} or lower(coalesce(c.name, '')) like ${p} or lower(coalesce(rb.asset_tag, '')) like ${p} or lower(coalesce(pred.asset_tag, '')) like ${p})`,
     );
   }
   if (filter.customerId) {
@@ -241,6 +257,26 @@ export async function listDevices(filter: DeviceFilter = {}): Promise<DeviceRow[
 
 export async function getDevice(id: number): Promise<DeviceRow | null> {
   return one<DeviceRow>(`${DEVICE_SELECT} where d.id = $1`, [id]);
+}
+
+/** Same-customer devices that can succeed a retired device. Excludes retired units and devices already replacing someone else. */
+export async function listReplacementCandidates(
+  customerId: number | null,
+  excludeId: number,
+  keepId?: number | null,
+): Promise<ReplacementCandidate[]> {
+  return sql<ReplacementCandidate>(
+    `select d.id, d.asset_tag, d.make, d.model, d.hostname, d.status
+     from devices d
+     where d.id <> $1
+       and d.customer_id is not distinct from $2
+       and (d.id = $3 or (
+         d.status <> 'retired'
+         and not exists (select 1 from devices other where other.replaced_by_id = d.id)
+       ))
+     order by d.asset_tag`,
+    [excludeId, customerId, keepId ?? null],
+  );
 }
 
 export type DeviceEventRow = {

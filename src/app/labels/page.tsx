@@ -1,11 +1,14 @@
+import Image from "next/image";
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
 import { Card, PageHeader } from "@/components/ui";
-import { pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { codeSvg } from "@/lib/labels";
+import { codeSvg, getSupportContact, printedHostname, type SupportContact } from "@/lib/labels";
+import systecLogo from "./systec-logo.png";
 
-type Label = { key: string; code: string; title: string; subtitle: string; caption: string };
+type CustomerAsset = { id: number; hostname: string };
+type Label = { key: string; code: string; title: string; subtitle: string; caption: string; customerAsset?: CustomerAsset };
 
 function ids(value: string | string[] | undefined): number[] {
   return [value ?? ""]
@@ -18,12 +21,12 @@ function ids(value: string | string[] | undefined): number[] {
 }
 
 const PRINT_CSS = {
-  sheet: `@page { size: letter; margin: 0.5in 0.19in; } .label-grid { grid-template-columns: repeat(3, 2.625in); gap: 0 0.125in; } .label { height: 1in; }`,
-  roll: `@page { size: 2.25in 1.25in; margin: 0; } .label-grid { display: block !important; } .label { width: 2.25in; height: 1.25in; break-after: page; border: 0 !important; }`,
+  sheet: `@page { size: letter; margin: 0.5in 0.1875in; } .label-grid { grid-template-columns: repeat(3, 2.625in); gap: 0 0.125in; } .label { height: 1in; }`,
+  roll: `@page { size: 2.25in 1.25in; margin: 0; } .label-grid { display: block !important; } .label { width: 2.25in; height: 1.25in; } .label + .label { break-before: page; }`,
 } as const;
 
 export default async function LabelsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await pageViewer();
+  const viewer = await pageViewer();
   const sp = await searchParams;
   const itemIds = ids(sp.items);
   const deviceIds = ids(sp.devices);
@@ -40,9 +43,9 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
         )
       : [],
     deviceIds.length
-      ? sql<{ id: number; asset_tag: string; make: string; model: string; customer_name: string | null }>(
-          `select d.id, d.asset_tag, d.make, d.model, c.name as customer_name from devices d
-           left join customers c on c.id = d.customer_id where d.id = any($1::int[]) order by d.asset_tag`,
+      ? sql<{ id: number; asset_tag: string; make: string; model: string; hostname: string; customer_asset: boolean }>(
+          `select id, asset_tag, make, model, hostname, customer_id is not null as customer_asset
+           from devices where id = any($1::int[]) order by asset_tag`,
           [deviceIds],
         )
       : [],
@@ -55,11 +58,13 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
       code: d.asset_tag,
       title: d.asset_tag,
       subtitle: [d.make, d.model].filter(Boolean).join(" "),
-      caption: d.customer_name ? `Property of ${d.customer_name}` : "",
+      customerAsset: d.customer_asset ? { id: d.id, hostname: d.hostname.trim() } : undefined,
+      caption: "",
     })),
   ].flatMap((l) => Array.from({ length: copies }, (_, n) => ({ ...l, key: `${l.key}-${n}` })));
 
   if (labels.length === 0) return <LabelPicker />;
+  const contact = devices.some((device) => device.customer_asset) ? await getSupportContact() : null;
 
   const query = (patch: Record<string, string>) => {
     const p = new URLSearchParams();
@@ -83,6 +88,14 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
           description={`${labels.length} label${labels.length === 1 ? "" : "s"}. Scanning any of them opens the item or device on the Scan page.`}
           actions={<><Link href="/labels" className="btn-ghost">Choose others</Link><PrintButton /></>}
         />
+        {contact && !contact.phone && !contact.address && (
+          <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Customer tags will print with the SysTec logo but no support contact details.{" "}
+            {can(viewer, "admin")
+              ? <Link href="/settings#support-contact" className="font-medium underline">Add Systec contact info</Link>
+              : "Ask an admin to add Systec contact info in Settings."}
+          </p>
+        )}
         <div className="mb-6 flex flex-wrap items-center gap-4 text-sm">
           <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
             <Link className={pill(format === "both")} href={query({ format: "both" })}>QR + barcode</Link>
@@ -104,13 +117,19 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
         {labels.map((l) => {
           const qr = format !== "barcode" ? codeSvg(l.code, "qr") : null;
           const bar = format !== "qr" ? codeSvg(l.code, "barcode") : null;
+          if (l.customerAsset && contact) {
+            return (
+              <CustomerTag key={l.key} code={l.code} asset={l.customerAsset} canEdit={can(viewer, "manage_assets")}
+                qr={qr} bar={bar} contact={contact} layout={layout} />
+            );
+          }
           return (
-            <div key={l.key} className="label flex items-center gap-3 overflow-hidden rounded-lg border border-dashed border-slate-300 bg-white p-2.5 break-inside-avoid">
-              {qr && <div className="h-[0.8in] w-[0.8in] shrink-0 [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr }} />}
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[11px] leading-tight font-semibold text-slate-900">{l.title}</div>
-                <div className="truncate font-mono text-[9px] text-slate-600">{l.subtitle}</div>
-                {bar && <div className="mt-1 h-[0.32in] [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: bar }} />}
+            <div key={l.key} className="label flex items-center gap-3 overflow-hidden rounded-lg border border-dashed border-slate-300 bg-white p-2.5 break-inside-avoid print:gap-2 print:border-transparent print:p-1.5">
+              {qr && <div className="size-[0.8in] shrink-0 print:size-[0.65in] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />}
+              <div className="min-w-0 flex-1 print:leading-tight">
+                <div className="line-clamp-2 text-[11px] leading-tight font-semibold text-slate-900 print:text-[10px]">{l.title}</div>
+                <div className="line-clamp-2 font-mono text-[9px] text-slate-600">{l.subtitle}</div>
+                {bar && <div className="mt-1 h-[0.32in] print:mt-0.5 print:h-[0.23in] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: bar }} />}
                 <div className="truncate font-mono text-[9px] text-slate-800">{l.code}</div>
                 {l.caption && <div className="truncate text-[8px] text-slate-500">{l.caption}</div>}
               </div>
@@ -119,6 +138,48 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
         })}
       </div>
     </>
+  );
+}
+
+function CustomerTag({ code, asset, canEdit, qr, bar, contact, layout }: {
+  code: string;
+  asset: CustomerAsset;
+  canEdit: boolean;
+  qr: string | null;
+  bar: string | null;
+  contact: SupportContact;
+  layout: keyof typeof PRINT_CSS;
+}) {
+  const dimensions = layout === "roll" ? "h-[1.25in] w-[2.25in] gap-x-2" : "h-[1in] w-[2.625in] gap-x-4";
+  const name = printedHostname(asset.hostname);
+  return (
+    <div className={`label ${dimensions} grid max-w-full grid-cols-[minmax(0,max-content)_minmax(0,max-content)] place-content-center break-inside-avoid items-center gap-y-1 rounded-md border border-dashed border-slate-300 bg-white px-1.5 py-[3px] text-center leading-none text-black print:border-transparent`}>
+      <div className="flex min-w-0 max-w-[1.28in] flex-col items-center gap-0.5">
+        {/* Keep the original resolution and load even offscreen copies before printing. */}
+        <Image src={systecLogo} alt="SysTec, LLC — I.T. Business Solutions" unoptimized loading="eager"
+          className="h-auto w-[1.16in]" />
+        {contact.phone && <div className="text-[10px] font-semibold tabular-nums">{contact.phone}</div>}
+        {contact.address && (
+          <div className="max-w-full font-[Arial,sans-serif] text-[8.5px] [overflow-wrap:anywhere]">{contact.address}</div>
+        )}
+      </div>
+      <div className={`flex min-w-0 max-w-[0.9in] flex-col items-center gap-0.5 ${qr && bar ? "row-span-2" : ""}`}>
+        <span className={`font-mono font-bold break-all ${code.length > 10 ? "text-[8px]" : "text-[12px]"}`}>{code}</span>
+        {name ? (
+          <div title={asset.hostname} className="max-w-full font-mono text-[9px] font-semibold break-all">
+            {name}
+          </div>
+        ) : canEdit && (
+          <Link href={`/devices/${asset.id}/edit#hostname`} className="no-print text-[9px] font-medium text-indigo-700 underline">
+            Add computer name
+          </Link>
+        )}
+        {qr && <div className="mt-0.5 size-[0.54in] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />}
+      </div>
+      {bar && (
+        <div className={`h-[0.25in] [contain:inline-size] [&>svg]:size-full ${qr ? "" : "col-span-2"}`} dangerouslySetInnerHTML={{ __html: bar }} />
+      )}
+    </div>
   );
 }
 

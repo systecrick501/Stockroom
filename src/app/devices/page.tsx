@@ -1,7 +1,7 @@
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { Badge, Card, DEVICE_STATUS_TONE, EmptyState, PageHeader } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { formatDate, STATUS_LABELS } from "@/lib/format";
 import { DEVICE_STATUSES, listDevices } from "@/lib/queries";
@@ -33,7 +33,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
         actions={
           <>
             <Link href={`/labels?devices=${devices.map((d) => d.id).join(",")}`} className="btn-secondary">Print asset tags</Link>
-            {hasRole(viewer, "staff") && <Link href="/devices/new" className="btn-primary">Add device</Link>}
+            {can(viewer, "manage_assets") && <Link href="/devices/new" className="btn-primary">Add device</Link>}
           </>
         }
       />
@@ -78,6 +78,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
                   <th>Customer</th>
                   <th>Assigned to</th>
                   <th>Warranty</th>
+                  <th>Replacement</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -106,6 +107,13 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
                     <td className="text-slate-600">{d.assigned_to || "—"}</td>
                     <td className={d.warranty_expires && d.warranty_expires < today && d.status !== "retired" ? "text-rose-600" : "text-slate-600"}>
                       {formatDate(d.warranty_expires)}
+                    </td>
+                    <td className="text-slate-600">
+                      {d.replaced_by_id ? (
+                        <span>Replaced by <Link href={`/devices/${d.replaced_by_id}`} className="font-mono hover:text-indigo-600">{d.replaced_by_tag}</Link></span>
+                      ) : d.replaces_id ? (
+                        <span>Replaces <Link href={`/devices/${d.replaces_id}`} className="font-mono hover:text-indigo-600">{d.replaces_tag}</Link></span>
+                      ) : "—"}
                     </td>
                     <td><Badge tone={DEVICE_STATUS_TONE[d.status]}>{STATUS_LABELS[d.status]}</Badge></td>
                   </tr>

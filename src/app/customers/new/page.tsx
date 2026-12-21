@@ -1,13 +1,18 @@
 import { CustomerForm } from "@/components/customer-form";
 import { Card, PageHeader, ReadOnlyNotice } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
+import { PERMISSION_MESSAGES } from "@/lib/roles";
 
 export default async function NewCustomerPage() {
   const viewer = await pageViewer();
   return (
     <>
       <PageHeader title="Add customer" back={{ href: "/customers", label: "Customers" }} />
-      {hasRole(viewer, "staff") ? <Card className="max-w-2xl"><CustomerForm /></Card> : <ReadOnlyNotice />}
+      {can(viewer, "manage_customers") ? (
+        <Card className="max-w-2xl"><CustomerForm /></Card>
+      ) : (
+        <ReadOnlyNotice message={PERMISSION_MESSAGES.manage_customers} />
+      )}
     </>
   );
 }

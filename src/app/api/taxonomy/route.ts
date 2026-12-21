@@ -8,7 +8,7 @@ function table(body: Record<string, unknown>) {
   return TABLES[oneOf(body, "kind", ["category", "location"] as const, "Kind")];
 }
 
-export const POST = route("admin", async ({ body }) => {
+export const POST = route("manage_taxonomy", async ({ body }) => {
   const name = text(body, "name", { required: true, max: 100, label: "Name" });
   const t = table(body);
   const description = t === "locations" ? text(body, "description", { max: 300 }) : null;
@@ -18,7 +18,7 @@ export const POST = route("admin", async ({ body }) => {
   return { id: row!.id };
 });
 
-export const PATCH = route("admin", async ({ body }) => {
+export const PATCH = route("manage_taxonomy", async ({ body }) => {
   const id = integer(body, "id", { required: true, min: 1 });
   const name = text(body, "name", { required: true, max: 100, label: "Name" });
   const row = await one(`update ${table(body)} set name = $2 where id = $1 returning id`, [id, name]);
@@ -26,7 +26,7 @@ export const PATCH = route("admin", async ({ body }) => {
   return { id };
 });
 
-export const DELETE = route("admin", async ({ body }) => {
+export const DELETE = route("manage_taxonomy", async ({ body }) => {
   const id = integer(body, "id", { required: true, min: 1 });
   const t = table(body);
   const column = t === "categories" ? "category_id" : "location_id";

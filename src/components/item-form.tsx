@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import type { ProductSuggestion } from "@/lib/scan";
 import { api, formValues } from "./api";
 
 type Option = { id: number; name: string };
@@ -25,11 +26,15 @@ export function ItemForm({
   categories,
   locations,
   initialBarcode,
+  suggestion,
+  onCancel,
 }: {
   item?: Item;
   categories: Option[];
   locations: Option[];
   initialBarcode?: string;
+  suggestion?: ProductSuggestion;
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -60,15 +65,15 @@ export function ItemForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <label className="field-label" htmlFor="name">Name</label>
-          <input id="name" name="name" required className="input" defaultValue={item?.name} placeholder="e.g. Ubiquiti U6 Pro Access Point" />
+          <input id="name" name="name" required className="input" defaultValue={item?.name ?? suggestion?.name} placeholder="e.g. Ubiquiti U6 Pro Access Point" />
         </div>
         <div>
           <label className="field-label" htmlFor="sku">SKU</label>
-          <input id="sku" name="sku" required className="input font-mono uppercase" defaultValue={item?.sku} placeholder="NET-U6-PRO" />
+          <input id="sku" name="sku" required className="input font-mono uppercase" defaultValue={item?.sku ?? suggestion?.barcode} placeholder="NET-U6-PRO" />
         </div>
         <div>
           <label className="field-label" htmlFor="barcode">Barcode / UPC</label>
-          <input id="barcode" name="barcode" className="input font-mono" defaultValue={item?.barcode ?? initialBarcode ?? ""} placeholder="Scan or type; leave blank to use the SKU" />
+          <input id="barcode" name="barcode" className="input font-mono" defaultValue={item?.barcode ?? suggestion?.barcode ?? initialBarcode ?? ""} placeholder="Scan or type; leave blank to use the SKU" />
         </div>
         <div>
           <label className="field-label" htmlFor="category_id">Category</label>
@@ -112,13 +117,13 @@ export function ItemForm({
         </div>
         <div className="sm:col-span-2">
           <label className="field-label" htmlFor="description">Description / notes</label>
-          <textarea id="description" name="description" rows={3} className="input" defaultValue={item?.description} />
+          <textarea id="description" name="description" rows={3} className="input" defaultValue={item?.description ?? suggestion?.description} />
         </div>
       </div>
       {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
       <div className="flex gap-2">
         <button className="btn-primary" disabled={saving}>{saving ? "Saving…" : item ? "Save changes" : "Create item"}</button>
-        <button type="button" className="btn-secondary" onClick={() => router.back()}>Cancel</button>
+        <button type="button" className="btn-secondary" disabled={saving} onClick={onCancel ?? (() => router.back())}>Cancel</button>
       </div>
     </form>
   );

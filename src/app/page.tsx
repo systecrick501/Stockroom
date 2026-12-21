@@ -2,7 +2,7 @@ import { AlertTriangle, Boxes, DollarSign, Laptop, Wrench } from "lucide-react";
 import Link from "next/link";
 import { Badge, Card, EmptyState, PageHeader, Stat, StockBadge } from "@/components/ui";
 import { MovementBadge } from "@/components/movement-badge";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { formatMoney, relativeTime, signed } from "@/lib/format";
 import { dashboardStats, listDevices, listMovements, lowStockItems, movementTrend } from "@/lib/queries";
 
@@ -23,10 +23,14 @@ export default async function DashboardPage() {
         title="Dashboard"
         description={`Welcome back, ${viewer.name.split(" ")[0]}. Here's what needs attention.`}
         actions={
-          hasRole(viewer, "staff") && (
+          (can(viewer, "manage_items") || can(viewer, "checkout") || can(viewer, "manage_assets")) && (
             <>
               <Link href="/scan" className="btn-secondary">Scan</Link>
-              <Link href="/items/new" className="btn-primary">Add item</Link>
+              {can(viewer, "manage_items") ? (
+                <Link href="/items/new" className="btn-primary">Add item</Link>
+              ) : can(viewer, "checkout") ? (
+                <Link href="/checkout/new" className="btn-primary">Start checkout</Link>
+              ) : null}
             </>
           )
         }

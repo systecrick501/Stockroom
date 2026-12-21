@@ -1,24 +1,28 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DeviceNoteForm, DeviceStatusForm, NinjaPushButton } from "@/components/device-actions";
+import { DeviceNoteForm, DeviceReplacementForm, DeviceStatusForm, NinjaPushButton } from "@/components/device-actions";
 import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, DEVICE_STATUS_TONE, Field, PageHeader } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
+import { getIntegrationSettings } from "@/lib/integrations";
+import { ninjaWriteAllowed } from "@/lib/integration-mode";
 import { assetTagField, ninjaStatus } from "@/lib/ninja";
 import { formatDate, formatDateTime, STATUS_LABELS } from "@/lib/format";
-import { deviceEvents, getDevice, listMovements } from "@/lib/queries";
+import { deviceEvents, getDevice, listMovements, listReplacementCandidates } from "@/lib/queries";
 
 export default async function DevicePage({ params }: { params: Promise<{ id: string }> }) {
   const viewer = await pageViewer();
   const id = Number((await params).id);
   const device = Number.isInteger(id) ? await getDevice(id) : null;
   if (!device) notFound();
-  const [events, parts] = await Promise.all([
+  const [events, parts, candidates] = await Promise.all([
     deviceEvents(id),
     listMovements({ deviceId: id, limit: 200 }),
+    listReplacementCandidates(device.customer_id, device.id, device.replaced_by_id),
   ]);
-  const canEdit = hasRole(viewer, "staff");
-  const ninjaOn = ninjaStatus().configured;
+  const canEdit = can(viewer, "manage_assets");
+  const modes = await getIntegrationSettings();
+  const ninjaWriteOn = ninjaStatus().configured && ninjaWriteAllowed(modes.ninjaMode, modes.ninjaWriteEnabled);
   const ninjaField = device.ninja_device_id ? await assetTagField() : "";
   const today = new Date().toISOString().slice(0, 10);
   const warrantyExpired = device.warranty_expires && device.warranty_expires < today;
@@ -57,6 +61,16 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
               <Field label="Site">{device.site}</Field>
               <Field label="Serial number"><span className="font-mono">{device.serial_number}</span></Field>
               <Field label="Hostname"><span className="font-mono">{device.hostname}</span></Field>
+              {device.replaced_by_id && (
+                <Field label="Replaced by">
+                  <Link className="font-mono text-indigo-600 hover:underline" href={`/devices/${device.replaced_by_id}`}>{device.replaced_by_tag}</Link>
+                </Field>
+              )}
+              {device.replaces_id && (
+                <Field label="Replaces">
+                  <Link className="font-mono text-indigo-600 hover:underline" href={`/devices/${device.replaces_id}`}>{device.replaces_tag}</Link>
+                </Field>
+              )}
               <Field label="Purchased">{formatDate(device.purchase_date)}</Field>
               <Field label="Warranty expires">
                 <span className={warrantyExpired ? "text-rose-600" : ""}>
@@ -102,8 +116,25 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
         <div>
           <div className="space-y-6">
             <Card title="Change status">
-              {canEdit ? <DeviceStatusForm deviceId={device.id} status={device.status} /> : <p className="text-sm text-slate-500">You have read-only access.</p>}
+              {canEdit ? <DeviceStatusForm deviceId={device.id} status={device.status} candidates={candidates} /> : <p className="text-sm text-slate-500">You have read-only access.</p>}
             </Card>
+            {device.status === "retired" && (
+              <Card title="Replacement">
+                {device.replaced_by_id ? (
+                  <p className="mb-3 text-sm text-slate-600">
+                    Replaced by{" "}
+                    <Link href={`/devices/${device.replaced_by_id}`} className="font-mono text-indigo-600 hover:underline">{device.replaced_by_tag}</Link>
+                  </p>
+                ) : (
+                  <p className="mb-3 text-sm text-slate-600">No replacement recorded yet.</p>
+                )}
+                {canEdit ? (
+                  <DeviceReplacementForm deviceId={device.id} currentId={device.replaced_by_id} candidates={candidates} />
+                ) : (
+                  <p className="text-sm text-slate-500">You have read-only access.</p>
+                )}
+              </Card>
+            )}
             {device.ninja_device_id && (
               <Card title="NinjaOne asset tag">
                 <p className="text-sm text-slate-600">
@@ -117,7 +148,10 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
                   )}
                 </p>
                 {device.ninja_tag_error && <p className="mt-2 text-xs text-rose-600">{device.ninja_tag_error}</p>}
-                {canEdit && ninjaOn && <div className="mt-3"><NinjaPushButton deviceId={device.id} /></div>}
+                {canEdit && ninjaWriteOn && <div className="mt-3"><NinjaPushButton deviceId={device.id} /></div>}
+                {canEdit && device.ninja_device_id && !ninjaWriteOn && (
+                  <p className="mt-2 text-xs text-slate-500">NinjaOne tag writes stay off until an admin opts in under Settings.</p>
+                )}
               </Card>
             )}
           </div>

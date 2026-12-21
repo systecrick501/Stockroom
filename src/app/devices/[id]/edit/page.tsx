@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { DeviceForm } from "@/components/device-form";
 import { Card, PageHeader, ReadOnlyNotice } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { getDevice } from "@/lib/queries";
 
@@ -14,7 +14,7 @@ export default async function EditDevicePage({ params }: { params: Promise<{ id:
   return (
     <>
       <PageHeader title={`Edit ${device.asset_tag}`} back={{ href: `/devices/${device.id}`, label: device.asset_tag }} />
-      {hasRole(viewer, "staff") ? (
+      {can(viewer, "manage_assets") ? (
         <Card className="max-w-3xl">
           <DeviceForm device={device} customers={customers} />
         </Card>

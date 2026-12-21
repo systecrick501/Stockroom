@@ -43,7 +43,7 @@ export default async function ReportsPage() {
     { href: "/api/export/low-stock", title: "Low stock / reorder list", body: "Items at or below their threshold, with a suggested order quantity." },
     { href: `/api/export/movements?from=${monthAgo}&to=${today}`, title: "Movements – last 30 days", body: "Every in, out and adjustment with who, why, customer and ticket." },
     { href: "/api/export/movements", title: "Movements – full history", body: "Up to the latest 5,000 movements." },
-    { href: "/api/export/devices", title: "Customer devices", body: "All asset-tagged devices with customer, status and warranty." },
+    { href: "/api/export/devices", title: "Customer devices", body: "All asset-tagged devices with customer, status, warranty and replacement links." },
   ];
 
   return (

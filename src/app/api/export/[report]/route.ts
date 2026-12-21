@@ -2,7 +2,7 @@ import { authorize, errorResponse } from "@/lib/auth";
 import { buildReport, REPORTS, type ReportKey } from "@/lib/csv";
 
 export async function GET(request: Request, ctx: { params: Promise<{ report: string }> }) {
-  const viewer = await authorize(request, "viewer");
+  const viewer = await authorize(request, "view");
   if (viewer instanceof Response) return viewer;
   const { report } = await ctx.params;
   if (!(report in REPORTS)) return errorResponse(404, "Unknown report");

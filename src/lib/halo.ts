@@ -1,5 +1,9 @@
 import "server-only";
 import { one, sql } from "./db";
+import { IntegrationError, requireHaloRead } from "./integrations";
+import { MappingError, mappedCustomerId } from "./mapping-rules";
+import { requireProviderScope } from "./mappings";
+import { matchesCode, type AssetResults } from "./scan";
 
 /**
  * HaloPSA REST API client (OAuth2 client credentials).
@@ -119,6 +123,9 @@ export type HaloAsset = {
   inventory_number?: string;
   key_field?: string;
   key_field2?: string;
+  key_field3?: string;
+  serial_number?: string;
+  fields?: { name?: string; value?: string; display?: string }[];
   client_id?: number;
   client_name?: string;
   site_name?: string;
@@ -132,7 +139,45 @@ function requireConfig(): HaloConfig {
   return config;
 }
 
+/** Halo's free-text search is fuzzy; only show exact identifiers, not descriptions or notes. */
+export async function lookupHaloAsset(code: string, scope?: Map<number, number>): Promise<AssetResults> {
+  if (!scope) await requireHaloRead();
+  scope ??= await requireProviderScope("halo");
+  const data = await haloGet<{ assets: HaloAsset[]; record_count?: number }>(requireConfig(), "Asset", {
+    search: code,
+    includeassetfields: "true",
+    includeinactive: "true",
+    pageinate: "true",
+    page_size: String(PAGE_SIZE),
+    page_no: "1",
+  });
+  if (!Array.isArray(data.assets)) throw new HaloError("Invalid asset response");
+  const matches = [];
+  for (const asset of data.assets) {
+    if (!Number.isInteger(asset.id) || asset.id <= 0) continue;
+    const field = asset.fields?.find((f) => /^serial(?:[ _-]?(?:no\.?|number))?$/i.test(f.name ?? ""));
+    const serial = asset.serial_number || field?.value || field?.display;
+    const ids = [asset.inventory_number, serial, asset.key_field, asset.key_field2, asset.key_field3];
+    if (!ids.some((id) => matchesCode(code, id))) continue;
+    if (!mappedCustomerId(scope, asset.client_id)) continue;
+    matches.push({
+      id: asset.id,
+      label: [asset.assettype_name, asset.key_field, asset.inactive && "Inactive"].filter(Boolean).join(" · "),
+      customer: asset.client_name,
+      tag: asset.inventory_number,
+      serial,
+    });
+  }
+  return {
+    matches: matches.slice(0, 10),
+    warning: (data.record_count ?? 0) > data.assets.length || matches.length > 10
+      ? "Only the first results were checked or shown. Verify in HaloPSA."
+      : undefined,
+  };
+}
+
 export async function testHaloConnection(): Promise<{ ok: true; clientCount: number }> {
+  await requireHaloRead();
   const config = requireConfig();
   const data = await haloGet<{ record_count?: number }>(config, "Client", {
     pageinate: "true",
@@ -149,9 +194,11 @@ export type SyncResult = {
   assetsUpdated: number;
 };
 
-/** Pulls Halo clients into customers and Halo assets into devices, linking by Halo ID, then by name / asset tag. */
+/** Syncs only Halo clients and assets whose company is an enabled mapping. Never imports unmapped companies. */
 export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
+  await requireHaloRead();
   const config = requireConfig();
+  const scope = await requireProviderScope("halo");
   const running = await one(
     "select id from halo_sync_runs where status = 'running' and started_at > now() - interval '10 minutes'",
   );
@@ -162,40 +209,26 @@ export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
   const result: SyncResult = { clientsCreated: 0, clientsUpdated: 0, assetsCreated: 0, assetsUpdated: 0 };
   try {
     const clients = await listAll<HaloClient>(config, "Client", "clients", { includeinactive: "false" });
+    const seenClients = new Set(clients.map((c) => c.id).filter(Boolean));
+    for (const remoteId of scope.keys()) {
+      if (!seenClients.has(remoteId)) throw new HaloError(`Mapped Halo client #${remoteId} was not found.`);
+    }
     for (const c of clients) {
-      if (!c.id || !c.name) continue;
-      const linked = await one<{ id: number }>(
-        `update customers set name = $2, halo_synced_at = now(), updated_at = now()
-         where halo_client_id = $1 returning id`,
-        [c.id, c.name],
-      );
-      if (linked) {
-        result.clientsUpdated++;
-        continue;
-      }
-      const matched = await one<{ id: number }>(
-        `update customers set halo_client_id = $1, halo_synced_at = now(), updated_at = now()
-         where id = (select id from customers where halo_client_id is null and lower(name) = lower($2) limit 1)
-         returning id`,
-        [c.id, c.name],
-      );
-      if (matched) {
-        result.clientsUpdated++;
-        continue;
-      }
+      const customerId = mappedCustomerId(scope, c.id);
+      if (!customerId || !c.name) continue;
       await sql(
-        `insert into customers (name, email, phone, halo_client_id, halo_synced_at) values ($1, $2, $3, $4, now())`,
-        [c.name, c.main_email ?? "", c.main_phone ?? "", c.id],
+        `update customers set halo_client_id = $2, halo_synced_at = now(), updated_at = now() where id = $1`,
+        [customerId, c.id],
       );
-      result.clientsCreated++;
+      result.clientsUpdated++;
     }
 
     const assets = await listAll<HaloAsset>(config, "Asset", "assets");
     for (const a of assets) {
       if (!a.id) continue;
-      const customer = a.client_id
-        ? await one<{ id: number }>("select id from customers where halo_client_id = $1", [a.client_id])
-        : null;
+      const customerId = mappedCustomerId(scope, a.client_id);
+      if (!customerId) continue;
+      const customer = { id: customerId };
       const tag = (a.inventory_number ?? "").trim();
       const fields = [
         a.id,
@@ -206,12 +239,12 @@ export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
         a.inactive ? "retired" : null,
       ];
       const linked = await one<{ id: number }>(
-        `update devices set customer_id = coalesce($2, customer_id),
+        `update devices set customer_id = $2,
            device_type = case when $3 = '' then device_type else $3 end,
            hostname = case when $4 = '' then hostname else $4 end,
            site = case when $5 = '' then site else $5 end,
            status = coalesce($6, status), halo_synced_at = now(), updated_at = now()
-         where halo_asset_id = $1 returning id`,
+         where halo_asset_id = $1 and (customer_id is null or customer_id = $2) returning id`,
         fields,
       );
       if (linked) {
@@ -220,8 +253,8 @@ export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
       }
       const matched = tag
         ? await one<{ id: number }>(
-            `update devices set halo_asset_id = $1, customer_id = coalesce($2, customer_id), halo_synced_at = now(), updated_at = now()
-             where asset_tag = $3 and halo_asset_id is null returning id`,
+            `update devices set halo_asset_id = $1, customer_id = $2, halo_synced_at = now(), updated_at = now()
+             where asset_tag = $3 and halo_asset_id is null and (customer_id is null or customer_id = $2) returning id`,
             [a.id, customer?.id ?? null, tag],
           )
         : null;
@@ -244,16 +277,20 @@ export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
       `update halo_sync_runs set status = 'success', finished_at = now(), clients_created = $2, clients_updated = $3,
          assets_created = $4, assets_updated = $5, message = $6 where id = $1`,
       [run!.id, result.clientsCreated, result.clientsUpdated, result.assetsCreated, result.assetsUpdated,
-        `${clients.length} clients, ${assets.length} assets read from Halo`],
+        `${scope.size} mapped Halo companies; ${clients.length} clients, ${assets.length} assets read`],
     );
     return result;
   } catch (error) {
-    const message = error instanceof HaloError ? error.message : "Unexpected error during sync";
+    const message =
+      error instanceof HaloError || error instanceof MappingError || error instanceof IntegrationError
+        ? error.message
+        : "Unexpected error during sync";
     await sql("update halo_sync_runs set status = 'error', finished_at = now(), message = $2 where id = $1", [
       run!.id,
       message,
     ]);
-    throw error instanceof HaloError ? error : new HaloError(message);
+    if (error instanceof HaloError || error instanceof MappingError || error instanceof IntegrationError) throw error;
+    throw new HaloError(message);
   }
 }
 
