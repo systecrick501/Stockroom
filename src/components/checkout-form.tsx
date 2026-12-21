@@ -1,29 +1,52 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { api } from "./api";
 import { RapidScanner } from "./rapid-scanner";
 
 type Customer = { id: number; name: string };
 type Device = { id: number; asset_tag: string; label: string; customer_id: number | null };
+type CatalogItem = { id: number; sku: string; name: string; barcode: string | null; quantity: number };
 type PendingLine = { item_id: number; sku: string; name: string; quantity: number; on_hand: number };
 type LookupItem = { id: number; sku: string; name: string; quantity: number };
 
-export function CheckoutForm({ customers, devices }: { customers: Customer[]; devices: Device[] }) {
+export function CheckoutForm({
+  customers,
+  devices,
+  items,
+}: {
+  customers: Customer[];
+  devices: Device[];
+  items: CatalogItem[];
+}) {
   const router = useRouter();
   const [kind, setKind] = useState<"onsite" | "other">("onsite");
   const [customerId, setCustomerId] = useState("");
   const [deviceId, setDeviceId] = useState("");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
+  const [query, setQuery] = useState("");
   const [lines, setLines] = useState<PendingLine[]>([]);
   const [choices, setChoices] = useState<LookupItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const visibleDevices = devices.filter((d) => !customerId || d.customer_id === Number(customerId));
+
+  const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return items.slice(0, 8);
+    return items
+      .filter(
+        (item) =>
+          item.name.toLowerCase().includes(q) ||
+          item.sku.toLowerCase().includes(q) ||
+          (item.barcode?.toLowerCase().includes(q) ?? false),
+      )
+      .slice(0, 10);
+  }, [items, query]);
 
   const addItem = useCallback((item: LookupItem) => {
     setChoices([]);
@@ -85,9 +108,72 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
     }
   }
 
+  const totalUnits = lines.reduce((sum, line) => sum + line.quantity, 0);
+
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="min-w-0 space-y-4">
+        <div className="card overflow-hidden">
+          <div className="border-b border-slate-100 p-4">
+            <label className="field-label" htmlFor="checkout-item-search">Quick pick items</label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                id="checkout-item-search"
+                type="search"
+                className="input pl-9"
+                placeholder="Type an item name, SKU, or barcode…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && filteredItems.length === 1) {
+                    e.preventDefault();
+                    addItem(filteredItems[0]);
+                    setQuery("");
+                  }
+                }}
+                disabled={saving}
+              />
+            </div>
+          </div>
+          {filteredItems.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-slate-500">
+              {items.length === 0 ? "No in-stock items available." : `No in-stock items match "${query.trim()}".`}
+            </p>
+          ) : (
+            <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
+              {filteredItems.map((item) => {
+                const pending = lines.find((line) => line.item_id === item.id);
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50 disabled:opacity-50"
+                      disabled={saving}
+                      onClick={() => addItem(item)}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-slate-900">{item.name}</span>
+                        <span className="font-mono text-xs text-slate-500">
+                          {item.sku} · {item.quantity} on hand
+                        </span>
+                      </span>
+                      {pending && (
+                        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                          {pending.quantity} in list
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700">
+                        <Plus className="h-3.5 w-3.5" /> Add
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
         <div className="card space-y-4 p-5">
           <div>
             <label className="field-label" htmlFor="checkout-kind">Checkout type</label>
@@ -179,15 +265,17 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
         )}
         <div className="card overflow-hidden">
           <div className="border-b border-slate-100 px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-slate-800">Pending items</h2>
-            <p className="text-xs text-slate-500">Search again or re-scan to add another. Nothing leaves stock until you process checkout.</p>
+            <h2 className="text-sm font-semibold text-slate-800">
+              Pending items{totalUnits > 0 ? ` (${totalUnits})` : ""}
+            </h2>
+            <p className="text-xs text-slate-500">Tap an item on the left or scan a barcode. Nothing leaves stock until you process checkout.</p>
           </div>
           {lines.length === 0 ? (
-            <p className="px-5 py-10 text-center text-sm text-slate-500">Search by name, or scan a barcode, to build this checkout.</p>
+            <p className="px-5 py-10 text-center text-sm text-slate-500">Pick an item or scan a barcode to build this checkout.</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {lines.map((line) => (
-                <li key={line.item_id} className="flex items-center gap-3 px-5 py-3">
+                <li key={line.item_id} className="flex items-center gap-2 px-4 py-3 sm:gap-3 sm:px-5">
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-slate-900">{line.name}</div>
                     <div className="font-mono text-xs text-slate-500">{line.sku} · {line.on_hand} on hand</div>
@@ -195,17 +283,37 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
                       <div className="text-xs text-rose-600">More than on hand — checkout will be refused.</div>
                     )}
                   </div>
-                  <input
-                    type="number"
-                    min={1}
-                    className="input w-20"
-                    aria-label={`Quantity for ${line.name}`}
-                    value={line.quantity}
-                    onChange={(e) => setQuantity(line.item_id, Number(e.target.value) || 1)}
-                  />
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      className="btn-secondary px-2 py-1.5"
+                      aria-label={`Decrease quantity for ${line.name}`}
+                      disabled={saving || line.quantity <= 1}
+                      onClick={() => setQuantity(line.item_id, line.quantity - 1)}
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input w-16 text-center tabular-nums"
+                      aria-label={`Quantity for ${line.name}`}
+                      value={line.quantity}
+                      onChange={(e) => setQuantity(line.item_id, Number(e.target.value) || 1)}
+                    />
+                    <button
+                      type="button"
+                      className="btn-secondary px-2 py-1.5"
+                      aria-label={`Increase quantity for ${line.name}`}
+                      disabled={saving}
+                      onClick={() => setQuantity(line.item_id, line.quantity + 1)}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    className="btn-ghost px-2"
+                    className="btn-ghost px-2 text-slate-400 hover:text-rose-600"
                     aria-label={`Remove ${line.name}`}
                     onClick={() => setLines((current) => current.filter((row) => row.item_id !== line.item_id))}
                   >
@@ -218,11 +326,11 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
           <div className="border-t border-slate-100 p-4">
             <button
               type="button"
-              className="btn-primary w-full"
+              className="btn-primary w-full justify-center"
               disabled={saving || lines.length === 0 || (kind === "other" && reason.trim() === "")}
               onClick={() => void processCheckout()}
             >
-              {saving ? "Processing…" : "Process checkout"}
+              {saving ? "Processing…" : `Process checkout${totalUnits > 0 ? ` (${totalUnits} unit${totalUnits === 1 ? "" : "s"})` : ""}`}
             </button>
           </div>
         </div>

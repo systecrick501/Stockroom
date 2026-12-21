@@ -1,5 +1,6 @@
 "use client";
 
+import { Minus, Plus, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { api } from "./api";
@@ -71,6 +72,18 @@ export function CheckinForm({ sessionId, lines }: { sessionId: number; lines: Li
     setReturned((current) => ({ ...current, [itemId]: next }));
   }
 
+  function returnAll() {
+    setReturned(Object.fromEntries(lines.map((line) => [line.item_id, line.quantity_out])));
+    setStatus("Marked all items as returned.");
+    setError(null);
+  }
+
+  function markAllUsed() {
+    setReturned(Object.fromEntries(lines.map((line) => [line.item_id, 0])));
+    setStatus("Marked all items as used (0 returned).");
+    setError(null);
+  }
+
   async function complete() {
     setSaving(true);
     setError(null);
@@ -84,6 +97,10 @@ export function CheckinForm({ sessionId, lines }: { sessionId: number; lines: Li
       setSaving(false);
     }
   }
+
+  const totalOut = lines.reduce((sum, line) => sum + line.quantity_out, 0);
+  const totalReturned = lines.reduce((sum, line) => sum + (returned[line.item_id] ?? 0), 0);
+  const totalUsed = totalOut - totalReturned;
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -117,35 +134,79 @@ export function CheckinForm({ sessionId, lines }: { sessionId: number; lines: Li
           </div>
         )}
         <div className="card overflow-hidden">
-          <div className="border-b border-slate-100 px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-slate-800">Unused items coming back</h2>
-            <p className="text-xs text-slate-500">Type a name or scan each unused item, or set the return quantity. Anything not returned is recorded as used.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-800">Unused items coming back</h2>
+              <p className="text-xs text-slate-500">Anything not returned is recorded as used.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary py-1 text-xs"
+                disabled={saving}
+                onClick={returnAll}
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Return all
+              </button>
+              <button
+                type="button"
+                className="btn-ghost py-1 text-xs"
+                disabled={saving}
+                onClick={markAllUsed}
+              >
+                All used
+              </button>
+            </div>
           </div>
           <ul className="divide-y divide-slate-100">
             {lines.map((line) => {
               const qty = returned[line.item_id] ?? 0;
               return (
-                <li key={line.item_id} className="flex items-center gap-3 px-5 py-3">
+                <li key={line.item_id} className="flex items-center gap-2 px-4 py-3 sm:gap-3 sm:px-5">
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-slate-900">{line.name}</div>
                     <div className="font-mono text-xs text-slate-500">{line.sku} · took {line.quantity_out}</div>
                     <div className="text-xs text-slate-500">Used if not returned: {line.quantity_out - qty}</div>
                   </div>
-                  <input
-                    type="number"
-                    min={0}
-                    max={line.quantity_out}
-                    className="input w-20"
-                    aria-label={`Returned quantity for ${line.name}`}
-                    value={qty}
-                    onChange={(e) => setQty(line.item_id, line.quantity_out, Number(e.target.value))}
-                  />
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      className="btn-secondary px-2 py-1.5"
+                      aria-label={`Decrease returned quantity for ${line.name}`}
+                      disabled={saving || qty <= 0}
+                      onClick={() => setQty(line.item_id, line.quantity_out, qty - 1)}
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min={0}
+                      max={line.quantity_out}
+                      className="input w-16 text-center tabular-nums"
+                      aria-label={`Returned quantity for ${line.name}`}
+                      value={qty}
+                      onChange={(e) => setQty(line.item_id, line.quantity_out, Number(e.target.value))}
+                    />
+                    <button
+                      type="button"
+                      className="btn-secondary px-2 py-1.5"
+                      aria-label={`Increase returned quantity for ${line.name}`}
+                      disabled={saving || qty >= line.quantity_out}
+                      onClick={() => setQty(line.item_id, line.quantity_out, qty + 1)}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </li>
               );
             })}
           </ul>
           <div className="border-t border-slate-100 p-4">
-            <button type="button" className="btn-primary w-full" disabled={saving} onClick={() => void complete()}>
+            <div className="mb-3 flex items-center justify-between text-xs text-slate-600">
+              <span>Returning: <strong className="text-emerald-700">{totalReturned}</strong></span>
+              <span>Used: <strong className="text-amber-700">{totalUsed}</strong></span>
+            </div>
+            <button type="button" className="btn-primary w-full justify-center" disabled={saving} onClick={() => void complete()}>
               {saving ? "Saving…" : "Complete check-in"}
             </button>
           </div>

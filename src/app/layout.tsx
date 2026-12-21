@@ -23,11 +23,14 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const activeViewer = viewer?.active ? viewer : null;
   const selfHosted = isSelfHostedAuth();
   const needsSetup = !viewer && selfHosted ? (await countActivePasswordAdmins()) === 0 : false;
-  const low = activeViewer
-    ? await one<{ n: number }>(
-        "select count(*)::int as n from items where not archived and quantity <= reorder_threshold",
-      )
-    : null;
+  const [low, openCheckouts] = activeViewer
+    ? await Promise.all([
+        one<{ n: number }>(
+          "select count(*)::int as n from items where not archived and quantity <= reorder_threshold",
+        ),
+        one<{ n: number }>("select count(*)::int as n from checkout_sessions where status = 'open'"),
+      ])
+    : [null, null];
 
   return (
     <html lang="en">
@@ -37,7 +40,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <Nav
               user={{ name: activeViewer.name, role: ROLE_LABELS[activeViewer.role] }}
               lowCount={low?.n ?? 0}
+              openCheckoutCount={openCheckouts?.n ?? 0}
               isAdmin={can(activeViewer, "admin")}
+              canCheckout={can(activeViewer, "checkout")}
               canSignOut={activeViewer.authMethod === "session"}
             />
             <div className="lg:pl-60">
