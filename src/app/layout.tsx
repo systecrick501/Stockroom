@@ -43,7 +43,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         ) : (
           <main className="grid min-h-screen place-items-center bg-brand-navy px-6">
             <div className="card w-full max-w-sm p-8 text-center">
-              <div className="mx-auto mb-4 grid w-48 place-items-center rounded-lg bg-black px-3 py-2">
+              <div className="mx-auto mb-4 w-48">
                 <BrandMark className="h-auto w-full" />
               </div>
               <p className="text-xs font-semibold tracking-wide text-brand uppercase">{APP_NAME}</p>

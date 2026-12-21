@@ -56,12 +56,6 @@ export function Nav({ user, lowCount }: { user: { name: string; role: string }; 
     </nav>
   );
 
-  const brand = (
-    <Link href="/" className="px-3">
-      <BrandLockup />
-    </Link>
-  );
-
   const footer = (
     <div className="mt-auto rounded-lg bg-white/5 px-3 py-2.5">
       <div className="truncate text-sm font-medium text-slate-100">{user.name}</div>
@@ -71,25 +65,29 @@ export function Nav({ user, lowCount }: { user: { name: string; role: string }; 
 
   return (
     <>
-      <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-60 flex-col gap-6 bg-brand-navy px-3 py-5 lg:flex">
-        {brand}
+      <header className="no-print sticky top-0 z-40 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 lg:px-6">
+        <Link href="/" className="min-w-0">
+          <span className="lg:hidden"><BrandLockup compact /></span>
+          <span className="hidden lg:inline-flex"><BrandLockup /></span>
+        </Link>
+        <button
+          aria-label="Open menu"
+          className="text-brand-navy lg:hidden"
+          onClick={() => setOpen(true)}
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+      </header>
+      <aside className="no-print fixed top-16 bottom-0 left-0 z-30 hidden w-60 flex-col gap-6 bg-brand-navy px-3 py-5 lg:flex">
         {links}
         {footer}
       </aside>
-      <div className="no-print sticky top-0 z-30 flex items-center justify-between bg-brand-navy px-4 py-3 lg:hidden">
-        <Link href="/" className="px-1">
-          <BrandLockup compact />
-        </Link>
-        <button aria-label="Open menu" className="text-slate-300" onClick={() => setOpen(true)}>
-          <Menu className="h-5 w-5" />
-        </button>
-      </div>
       {open && (
-        <div className="no-print fixed inset-0 z-40 lg:hidden">
+        <div className="no-print fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-brand-navy/50" onClick={() => setOpen(false)} />
           <aside className="absolute inset-y-0 left-0 flex w-64 flex-col gap-6 bg-brand-navy px-3 py-5">
-            <div className="flex items-center justify-between">
-              {brand}
+            <div className="flex items-center justify-between px-3">
+              <span className="text-sm font-semibold text-white">Menu</span>
               <button aria-label="Close menu" className="text-slate-300" onClick={() => setOpen(false)}>
                 <X className="h-5 w-5" />
               </button>
