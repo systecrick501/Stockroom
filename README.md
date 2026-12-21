@@ -36,11 +36,14 @@ The app listens on http://localhost:3000 and stores data in the `stockroom-pg` v
 `scripts/migrate.mjs` on start, then the Next.js standalone server. Change `POSTGRES_PASSWORD` before any
 shared deploy. Halo and NinjaOne stay optional: put their env vars in `.env` if you want those lookups.
 
-**Sign-in:** Grok Build hosting injects a verified identity header; Stockroom never sees a password.
+**Sign-in:** Grok Build hosting injects a verified identity header; Stockroom never sees a password there.
 Local `npm run dev` simulates Dev Viewer. Self-hosted Docker has no Grok Build gate, so Compose sets
-`STOCKROOM_SELF_HOSTED=1` and refuses that simulated viewer. Until a real identity proxy is in front of
-the container, pages show the sign-in notice. Do not unset that flag on a reachable host: without it,
-every visitor would be treated as the local admin.
+`STOCKROOM_SELF_HOSTED=1`, which enables built-in email/password sign-in with database-backed `HttpOnly`
+sessions. On a fresh Docker deploy with no active admin yet, opening the app shows a one-time **Create
+first admin account** form. Once signed in, admins can create accounts with passwords, assign roles, reset
+passwords, and deactivate accounts from **Accounts** (`/accounts`), and any user can sign out from the
+sidebar footer. Do not unset `STOCKROOM_SELF_HOSTED=1` on a reachable host: without it, every visitor
+would be treated as the local dev admin.
 
 Grok Build publish still uses `npm run build` and `next start`. `output: "standalone"` only adds the
 smaller server bundle the Dockerfile copies.
@@ -69,8 +72,9 @@ smaller server bundle the Dockerfile copies.
   optionally record **Replaced by** (an existing device for the same customer, or a newly created one). The
   successor shows **Replaces**, both histories log the link, and the devices list and CSV include those asset
   tags. Replacement links stay in Stockroom and are never written to HaloPSA or NinjaOne.
-- **Users & roles**: Admin, Staff, Read-only. The first person to open the app becomes admin; others start read-only.
-  The preview build is always read-only.
+- **Accounts & roles**: Admin, Inventory Manager, Technician, and Read-only. Technicians can run checkout/check-in
+  and create/manage customer assets, but cannot create or edit stock items. Admins manage roles, passwords
+  (in self-hosted Docker mode), and account deactivation on `/accounts`. The preview build is always read-only.
 - **Reports**: stock value by category/location, most used items, stock issued by customer; CSV exports.
 
 ## Scanner API lookups

@@ -1,6 +1,8 @@
 import "server-only";
-import { countActiveAdmins, type Role, type Viewer } from "./auth";
+import { randomUUID } from "node:crypto";
+import { countActiveAdmins, deleteUserSessions, isSelfHostedAuth, type Role, type Viewer } from "./auth";
 import { one, sql } from "./db";
+import { hashPassword, validatePassword } from "./passwords";
 import { isValidEmail, normalizeEmail, normalizeRole, ROLES } from "./roles";
 import { oneOf, text, ValidationError } from "./validate";
 
@@ -11,6 +13,7 @@ export type AccountRow = {
   kind: string;
   role: Role;
   active: boolean;
+  has_password: boolean;
   last_seen_at: string;
   created_at: string;
 };
@@ -26,7 +29,8 @@ export type AccountInviteRow = {
 
 export async function listAccounts(): Promise<AccountRow[]> {
   const rows = await sql<Omit<AccountRow, "role"> & { role: string }>(
-    `select id, name, email, kind, role, active, last_seen_at::text, created_at::text
+    `select id, name, email, kind, role, active, (password_hash is not null) as has_password,
+            last_seen_at::text, created_at::text
      from app_users
      order by active desc, role = 'admin' desc, name, email`,
   );
@@ -60,6 +64,19 @@ export async function updateAccount(id: number, body: Record<string, unknown>, v
           })()
       : target.active;
 
+  let nextPasswordHash: string | null = null;
+  if (body.password !== undefined && body.password !== "") {
+    if (target.kind === "key") {
+      throw new ValidationError("API keys cannot have a password");
+    }
+    try {
+      const valid = validatePassword(body.password, "Password");
+      nextPasswordHash = await hashPassword(valid);
+    } catch (err) {
+      throw new ValidationError((err as Error).message);
+    }
+  }
+
   if (target.kind === "key" && nextRole === "admin") {
     throw new ValidationError("API keys can't be admins");
   }
@@ -71,8 +88,19 @@ export async function updateAccount(id: number, body: Record<string, unknown>, v
     throw new ValidationError("Keep at least one active admin");
   }
 
-  await one("update app_users set role = $2, active = $3 where id = $1 returning id", [id, nextRole, nextActive]);
-  return { id, role: nextRole, active: nextActive };
+  if (nextPasswordHash) {
+    await one(
+      "update app_users set role = $2, active = $3, password_hash = $4 where id = $1 returning id",
+      [id, nextRole, nextActive, nextPasswordHash],
+    );
+    await deleteUserSessions(id);
+  } else {
+    await one("update app_users set role = $2, active = $3 where id = $1 returning id", [id, nextRole, nextActive]);
+    if (!nextActive) {
+      await deleteUserSessions(id);
+    }
+  }
+  return { id, role: nextRole, active: nextActive, passwordUpdated: Boolean(nextPasswordHash) };
 }
 
 export async function upsertAccountInvite(body: Record<string, unknown>, viewer: Viewer) {
@@ -81,14 +109,37 @@ export async function upsertAccountInvite(body: Record<string, unknown>, viewer:
   const email = normalizeEmail(rawEmail);
   const name = text(body, "name", { max: 120, label: "Name" });
   const role = oneOf(body, "role", ROLES, "Role");
+  const rawPassword = typeof body.password === "string" ? body.password : "";
 
   const existing = await one<{ id: number; role: string; kind: string; active: boolean }>(
     "select id, role, kind, active from app_users where lower(email) = $1 and kind = 'person' limit 1",
     [email],
   );
   if (existing) {
-    const updated = await updateAccount(existing.id, { role, active: true }, viewer);
+    const updated = await updateAccount(
+      existing.id,
+      rawPassword ? { role, active: true, password: rawPassword } : { role, active: true },
+      viewer,
+    );
     return { kind: "user" as const, ...updated };
+  }
+
+  if (rawPassword || isSelfHostedAuth()) {
+    let passwordHash: string;
+    try {
+      passwordHash = await hashPassword(validatePassword(rawPassword, "Password"));
+    } catch (err) {
+      throw new ValidationError((err as Error).message);
+    }
+    const displayName = name || email.split("@")[0] || email;
+    const created = await one<{ id: number; email: string; name: string; role: string }>(
+      `insert into app_users (sub, email, name, kind, role, active, password_hash)
+       values ($1, $2, $3, 'person', $4, true, $5)
+       returning id, email, name, role`,
+      [`local:${randomUUID()}`, email, displayName, role, passwordHash],
+    );
+    await sql("delete from account_invites where lower(email) = $1", [email]);
+    return { kind: "created" as const, ...created!, role: normalizeRole(created!.role) };
   }
 
   const invite = await one<{ id: number; email: string; name: string; role: string }>(

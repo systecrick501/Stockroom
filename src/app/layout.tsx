@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { FirstAdminSetupForm, SignInForm, SignOutButton } from "@/components/auth-forms";
 import { BrandMark } from "@/components/brand";
 import { Nav } from "@/components/nav";
-import { can, currentViewer, ROLE_LABELS } from "@/lib/auth";
+import { can, countActiveAdmins, currentViewer, isSelfHostedAuth, ROLE_LABELS } from "@/lib/auth";
 import { one } from "@/lib/db";
 import { APP_NAME, APP_TITLE } from "@/lib/theme";
 import "./globals.css";
@@ -20,6 +21,8 @@ export const dynamic = "force-dynamic";
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const viewer = await currentViewer();
   const activeViewer = viewer?.active ? viewer : null;
+  const selfHosted = isSelfHostedAuth();
+  const needsSetup = !viewer && selfHosted ? (await countActiveAdmins()) === 0 : false;
   const low = activeViewer
     ? await one<{ n: number }>(
         "select count(*)::int as n from items where not archived and quantity <= reorder_threshold",
@@ -35,6 +38,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               user={{ name: activeViewer.name, role: ROLE_LABELS[activeViewer.role] }}
               lowCount={low?.n ?? 0}
               isAdmin={can(activeViewer, "admin")}
+              canSignOut={activeViewer.authMethod === "session"}
             />
             <div className="lg:pl-60">
               {activeViewer.preview && (
@@ -56,6 +60,25 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               <p className="mt-2 text-sm text-brand-gray">
                 Your Stockroom account ({viewer.email || viewer.name}) is deactivated. Ask an admin to restore your access.
               </p>
+              {viewer.authMethod === "session" && <SignOutButton variant="card" />}
+            </div>
+          </main>
+        ) : selfHosted ? (
+          <main className="grid min-h-screen place-items-center bg-brand-navy px-6 py-10">
+            <div className="card w-full max-w-sm p-8 text-center">
+              <div className="mx-auto mb-4 w-48">
+                <BrandMark className="h-auto w-full" />
+              </div>
+              <p className="text-xs font-semibold tracking-wide text-brand uppercase">{APP_NAME}</p>
+              <h1 className="mt-2 text-lg font-semibold text-slate-900">
+                {needsSetup ? "Create first admin account" : "Sign in to Stockroom"}
+              </h1>
+              <p className="mt-2 text-sm text-brand-gray">
+                {needsSetup
+                  ? "Set up the initial admin account for this self-hosted Stockroom instance."
+                  : "Enter your Stockroom email and password to continue."}
+              </p>
+              {needsSetup ? <FirstAdminSetupForm /> : <SignInForm />}
             </div>
           </main>
         ) : (

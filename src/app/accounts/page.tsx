@@ -5,13 +5,14 @@ import {
 } from "@/components/accounts-manager";
 import { Badge, Card, PageHeader, ReadOnlyNotice } from "@/components/ui";
 import { listAccountInvites, listAccounts } from "@/lib/accounts";
-import { can, pageViewer } from "@/lib/auth";
+import { can, isSelfHostedAuth, pageViewer } from "@/lib/auth";
 import { relativeTime } from "@/lib/format";
 import { ROLE_HELP, ROLE_LABELS, ROLES } from "@/lib/roles";
 
 export default async function AccountsPage() {
   const viewer = await pageViewer();
   const isAdmin = can(viewer, "admin");
+  const selfHosted = isSelfHostedAuth();
 
   if (!isAdmin) {
     return (
@@ -32,7 +33,11 @@ export default async function AccountsPage() {
     <>
       <PageHeader
         title="Accounts"
-        description="Manage who can sign in and what each role can change. Sign-in is handled by Grok Build."
+        description={
+          selfHosted
+            ? "Create accounts, assign roles, and reset passwords for self-hosted sign-in."
+            : "Manage who can sign in and what each role can change. Sign-in is handled by Grok Build."
+        }
       />
 
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -47,17 +52,19 @@ export default async function AccountsPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
-          <Card title="Add or pre-assign account">
+          <Card title={selfHosted ? "Add account" : "Add or pre-assign account"}>
             <p className="mb-4 text-sm text-slate-600">
-              Assign a role by email before a teammate signs in, or update an existing account&apos;s role right away.
-              Unrecognized people who open the app start as Read-only.
+              {selfHosted
+                ? "Create a new Stockroom account with an email, role, and password, or update an existing account."
+                : "Assign a role by email before a teammate signs in, or update an existing account's role right away. Unrecognized people who open the app start as Read-only."}
             </p>
-            <PreassignAccountForm />
+            <PreassignAccountForm selfHosted={selfHosted} />
           </Card>
 
           <Card title={`Accounts (${accounts.length})`} padded={false}>
             <AccountsTable
               viewerId={viewer.id}
+              selfHosted={selfHosted}
               accounts={accounts.map((a) => ({
                 id: a.id,
                 name: a.name,
@@ -65,23 +72,26 @@ export default async function AccountsPage() {
                 kind: a.kind,
                 role: a.role,
                 active: a.active,
+                has_password: a.has_password,
                 last_seen_label: relativeTime(a.last_seen_at),
               }))}
             />
           </Card>
 
-          <Card title={`Pre-assigned accounts (${invites.length})`} padded={false}>
-            <PendingAccountsTable
-              invites={invites.map((i) => ({
-                id: i.id,
-                email: i.email,
-                name: i.name,
-                role: i.role,
-                created_by_name: i.created_by_name,
-                created_at_label: relativeTime(i.created_at),
-              }))}
-            />
-          </Card>
+          {(!selfHosted || invites.length > 0) && (
+            <Card title={`Pre-assigned accounts (${invites.length})`} padded={false}>
+              <PendingAccountsTable
+                invites={invites.map((i) => ({
+                  id: i.id,
+                  email: i.email,
+                  name: i.name,
+                  role: i.role,
+                  created_by_name: i.created_by_name,
+                  created_at_label: relativeTime(i.created_at),
+                }))}
+              />
+            </Card>
+          )}
         </div>
 
         <div className="min-w-0 space-y-6">

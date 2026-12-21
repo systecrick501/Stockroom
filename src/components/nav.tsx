@@ -19,6 +19,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { BrandLockup } from "./brand";
+import { SignOutButton } from "./auth-forms";
 
 const LINKS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -38,10 +39,12 @@ export function Nav({
   user,
   lowCount,
   isAdmin = false,
+  canSignOut = false,
 }: {
   user: { name: string; role: string };
   lowCount: number;
   isAdmin?: boolean;
+  canSignOut?: boolean;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -73,6 +76,7 @@ export function Nav({
     <div className="mt-auto rounded-lg bg-white/5 px-3 py-2.5">
       <div className="truncate text-sm font-medium text-slate-100">{user.name}</div>
       <div className="text-xs text-brand-gray">{user.role}</div>
+      {canSignOut && <SignOutButton variant="sidebar" />}
     </div>
   );
 

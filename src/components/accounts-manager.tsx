@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
+import { KeyRound, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ROLE_LABELS, ROLES, type Role } from "@/lib/roles";
@@ -14,6 +14,7 @@ export type AccountItem = {
   kind: string;
   role: Role;
   active: boolean;
+  has_password: boolean;
   last_seen_label: string;
 };
 
@@ -75,11 +76,12 @@ export function AccountRoleSelect({
   );
 }
 
-export function PreassignAccountForm() {
+export function PreassignAccountForm({ selfHosted = false }: { selfHosted?: boolean }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("technician");
+  const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -93,18 +95,24 @@ export function PreassignAccountForm() {
         setError(null);
         setNotice(null);
         try {
-          const result = await api<{ kind: "user" | "invite"; role: Role }>("/api/accounts", "POST", {
-            email,
-            name,
-            role,
-          });
+          const payload: Record<string, unknown> = { email, name, role };
+          if (selfHosted && password) payload.password = password;
+          const result = await api<{ kind: "user" | "invite" | "created"; role: Role }>(
+            "/api/accounts",
+            "POST",
+            payload,
+          );
+          const cleanEmail = email.trim().toLowerCase();
           setNotice(
-            result.kind === "user"
-              ? `Updated existing account ${email.trim().toLowerCase()} to ${ROLE_LABELS[result.role]}.`
-              : `Saved ${ROLE_LABELS[result.role]} role for ${email.trim().toLowerCase()}. It applies automatically on first sign-in.`,
+            result.kind === "created"
+              ? `Created ${ROLE_LABELS[result.role]} account for ${cleanEmail}. They can sign in right away.`
+              : result.kind === "user"
+                ? `Updated existing account ${cleanEmail} to ${ROLE_LABELS[result.role]}.`
+                : `Saved ${ROLE_LABELS[result.role]} role for ${cleanEmail}. It applies automatically on first sign-in.`,
           );
           setEmail("");
           setName("");
+          setPassword("");
           router.refresh();
         } catch (err) {
           setError((err as Error).message);
@@ -113,7 +121,7 @@ export function PreassignAccountForm() {
         }
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className={selfHosted ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-3"}>
         <div>
           <label className="field-label" htmlFor="acct-email">Email</label>
           <input
@@ -149,12 +157,28 @@ export function PreassignAccountForm() {
             ))}
           </select>
         </div>
+        {selfHosted && (
+          <div>
+            <label className="field-label" htmlFor="acct-password">Password</label>
+            <input
+              id="acct-password"
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              required
+              className="input"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="At least 8 characters"
+            />
+          </div>
+        )}
       </div>
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
       <button className="btn-primary" disabled={saving}>
         <UserPlus className="h-4 w-4" />
-        {saving ? "Saving…" : "Assign role"}
+        {saving ? "Saving…" : selfHosted ? "Create account" : "Assign role"}
       </button>
     </form>
   );
@@ -163,19 +187,42 @@ export function PreassignAccountForm() {
 export function AccountsTable({
   accounts,
   viewerId,
+  selfHosted = false,
 }: {
   accounts: AccountItem[];
   viewerId: number;
+  selfHosted?: boolean;
 }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [resetId, setResetId] = useState<number | null>(null);
+  const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function toggleActive(account: AccountItem) {
     setBusyId(account.id);
     setError(null);
+    setNotice(null);
     try {
       await api(`/api/users/${account.id}`, "PATCH", { active: !account.active });
+      router.refresh();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function savePassword(account: AccountItem) {
+    setBusyId(account.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await api(`/api/users/${account.id}`, "PATCH", { password: newPassword });
+      setResetId(null);
+      setNewPassword("");
+      setNotice(`Updated password for ${account.email || account.name}. Existing sessions were signed out.`);
       router.refresh();
     } catch (err) {
       setError((err as Error).message);
@@ -187,6 +234,7 @@ export function AccountsTable({
   return (
     <div>
       {error && <p role="alert" className="px-5 pt-3 text-sm text-rose-700">{error}</p>}
+      {notice && <p role="status" className="px-5 pt-3 text-sm text-emerald-700">{notice}</p>}
       <div className="overflow-x-auto">
         <table className="data-table">
           <thead>
@@ -201,6 +249,7 @@ export function AccountsTable({
           <tbody>
             {accounts.map((account) => {
               const isSelf = account.id === viewerId;
+              const isResetting = resetId === account.id;
               return (
                 <tr key={account.id} className={account.active ? "" : "opacity-65"}>
                   <td>
@@ -211,6 +260,39 @@ export function AccountsTable({
                     <div className="text-xs text-slate-500">
                       {account.email || (account.kind === "key" ? "API key" : "—")}
                     </div>
+                    {isResetting && (
+                      <form
+                        className="mt-2 flex flex-wrap items-center gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void savePassword(account);
+                        }}
+                      >
+                        <input
+                          type="password"
+                          autoComplete="new-password"
+                          minLength={8}
+                          required
+                          className="input w-48 py-1 text-xs"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="New password (8+ chars)"
+                        />
+                        <button type="submit" className="btn-primary py-1 text-xs" disabled={busyId === account.id}>
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost py-1 text-xs"
+                          onClick={() => {
+                            setResetId(null);
+                            setNewPassword("");
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    )}
                   </td>
                   <td>
                     <Badge tone={account.active ? "green" : "red"}>
@@ -226,24 +308,42 @@ export function AccountsTable({
                     />
                   </td>
                   <td className="text-right">
-                    {!isSelf && (
-                      <button
-                        type="button"
-                        className={account.active ? "btn-ghost text-rose-600 hover:bg-rose-50" : "btn-secondary"}
-                        disabled={busyId === account.id}
-                        onClick={() => void toggleActive(account)}
-                      >
-                        {account.active ? (
-                          <>
-                            <UserX className="h-3.5 w-3.5" /> Deactivate
-                          </>
-                        ) : (
-                          <>
-                            <UserCheck className="h-3.5 w-3.5" /> Restore
-                          </>
-                        )}
-                      </button>
-                    )}
+                    <div className="inline-flex items-center justify-end gap-1">
+                      {selfHosted && account.kind === "person" && (
+                        <button
+                          type="button"
+                          className="btn-ghost text-slate-600 hover:bg-slate-100"
+                          disabled={busyId === account.id}
+                          onClick={() => {
+                            setResetId(isResetting ? null : account.id);
+                            setNewPassword("");
+                            setError(null);
+                            setNotice(null);
+                          }}
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          {account.has_password ? "Reset password" : "Set password"}
+                        </button>
+                      )}
+                      {!isSelf && (
+                        <button
+                          type="button"
+                          className={account.active ? "btn-ghost text-rose-600 hover:bg-rose-50" : "btn-secondary"}
+                          disabled={busyId === account.id}
+                          onClick={() => void toggleActive(account)}
+                        >
+                          {account.active ? (
+                            <>
+                              <UserX className="h-3.5 w-3.5" /> Deactivate
+                            </>
+                          ) : (
+                            <>
+                              <UserCheck className="h-3.5 w-3.5" /> Restore
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
