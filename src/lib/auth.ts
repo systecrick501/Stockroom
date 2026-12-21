@@ -4,16 +4,17 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { getIdentity, type VerifiedIdentity } from "../../cursor/identity";
 import { one, sql } from "./db";
+import {
+  normalizeEmail,
+  normalizeRole,
+  PERMISSION_MESSAGES,
+  ROLE_LABELS,
+  roleCan,
+  type Permission,
+  type Role,
+} from "./roles";
 
-export type Role = "admin" | "staff" | "viewer";
-
-export const ROLE_LABELS: Record<Role, string> = {
-  admin: "Admin",
-  staff: "Staff",
-  viewer: "Read-only",
-};
-
-const RANK: Record<Role, number> = { viewer: 0, staff: 1, admin: 2 };
+export { ROLE_LABELS, type Permission, type Role } from "./roles";
 
 export type Viewer = {
   id: number;
@@ -24,12 +25,14 @@ export type Viewer = {
   role: Role;
   /** The stored role; `role` is capped to read-only on the preview host. */
   assignedRole: Role;
+  active: boolean;
   preview: boolean;
   simulated: boolean;
 };
 
-export function hasRole(viewer: Pick<Viewer, "role">, min: Role): boolean {
-  return RANK[viewer.role] >= RANK[min];
+export function can(viewer: Pick<Viewer, "role" | "active">, permission: Permission): boolean {
+  if (!viewer.active) return false;
+  return roleCan(viewer.role, permission);
 }
 
 function displayName(identity: VerifiedIdentity): string {
@@ -39,17 +42,33 @@ function displayName(identity: VerifiedIdentity): string {
 
 async function resolveViewer(identity: VerifiedIdentity): Promise<Viewer> {
   const name = displayName(identity);
-  const row = await one<{ id: number; role: Role }>(
+  const normalizedEmail = identity.kind === "person" ? normalizeEmail(identity.email) : "";
+  const invite =
+    normalizedEmail !== ""
+      ? await one<{ id: number; role: string }>(
+          "select id, role from account_invites where lower(email) = $1",
+          [normalizedEmail],
+        )
+      : null;
+  const invitedRole = invite ? normalizeRole(invite.role) : null;
+
+  const row = await one<{ id: number; role: string; active: boolean }>(
     `insert into app_users (sub, email, name, kind, role)
      values ($1, $2, $3, $4,
-       -- The first person to open the app becomes its admin; everyone after starts read-only.
-       case when $4 = 'person' and not exists (select 1 from app_users where role = 'admin') then 'admin' else 'viewer' end)
+       coalesce(
+         $5,
+         case when $4 = 'person' and not exists (select 1 from app_users where role = 'admin' and active) then 'admin' else 'viewer' end
+       ))
      on conflict (sub) do update set email = excluded.email, name = excluded.name, last_seen_at = now()
-     returning id, role`,
-    [identity.sub, identity.email, name, identity.kind],
+     returning id, role, active`,
+    [identity.sub, identity.email, name, identity.kind, invitedRole],
   );
+  if (invite) {
+    await sql("delete from account_invites where id = $1", [invite.id]);
+  }
   const preview = identity.stage === "preview";
-  const assignedRole = row!.role;
+  const assignedRole = normalizeRole(row!.role);
+  const active = row!.active !== false;
   return {
     id: row!.id,
     sub: identity.sub,
@@ -59,6 +78,7 @@ async function resolveViewer(identity: VerifiedIdentity): Promise<Viewer> {
     assignedRole,
     // Preview builds may share production data, so they stay read-only.
     role: preview ? "viewer" : assignedRole,
+    active,
     preview,
     simulated: identity.simulated,
   };
@@ -82,10 +102,10 @@ export const currentViewer = cache(async (): Promise<Viewer | null> => {
   return resolveViewer(identity);
 });
 
-/** For pages. With nobody signed in the root layout shows a sign-in notice in place of the page. */
+/** For pages. With nobody signed in or a deactivated account, the root layout shows a notice in place of the page. */
 export async function pageViewer(): Promise<Viewer> {
   const viewer = await currentViewer();
-  if (!viewer) notFound();
+  if (!viewer || !viewer.active) notFound();
   return viewer;
 }
 
@@ -107,22 +127,25 @@ function crossSite(request: Request): boolean {
   return origin === null || origin === "null";
 }
 
-/** For route handlers: the viewer if they hold at least `min`, else an error Response to return. */
-export async function authorize(request: Request, min: Role): Promise<Viewer | Response> {
+/** For route handlers: the viewer if they hold `permission`, else an error Response to return. */
+export async function authorize(request: Request, permission: Permission): Promise<Viewer | Response> {
   if (crossSite(request)) return errorResponse(403, "Cross-site request refused");
   const identity = acceptedIdentity(await getIdentity(request));
   if (!identity) return errorResponse(401, "Sign in required");
   const viewer = await resolveViewer(identity);
-  if (!hasRole(viewer, min)) {
+  if (!viewer.active) {
+    return errorResponse(403, "Your account is deactivated. Ask an admin to restore access.");
+  }
+  if (!can(viewer, permission)) {
     return errorResponse(
       403,
-      viewer.preview ? "The preview is read-only" : `This needs the ${ROLE_LABELS[min]} role`,
+      viewer.preview ? "The preview is read-only" : PERMISSION_MESSAGES[permission],
     );
   }
   return viewer;
 }
 
-export async function countAdmins(): Promise<number> {
-  const rows = await sql<{ n: number }>("select count(*)::int as n from app_users where role = 'admin'");
+export async function countActiveAdmins(): Promise<number> {
+  const rows = await sql<{ n: number }>("select count(*)::int as n from app_users where role = 'admin' and active");
   return rows[0]?.n ?? 0;
 }

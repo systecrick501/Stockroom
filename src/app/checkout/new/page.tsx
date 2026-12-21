@@ -1,11 +1,11 @@
 import { CheckoutForm } from "@/components/checkout-form";
 import { PageHeader, ReadOnlyNotice } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 
 export default async function NewCheckoutPage() {
   const viewer = await pageViewer();
-  const canEdit = hasRole(viewer, "staff");
+  const canEdit = can(viewer, "checkout");
   const [customers, devices] = canEdit
     ? await Promise.all([
         sql<{ id: number; name: string }>("select id, name from customers order by name"),

@@ -1,4 +1,4 @@
-import { errorResponse } from "@/lib/auth";
+import { can, errorResponse } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { haloStatus, lookupHaloAsset } from "@/lib/halo";
 import { requireHaloRead, requireNinjaRead } from "@/lib/integrations";
@@ -6,11 +6,12 @@ import { MappingError } from "@/lib/mapping-rules";
 import { requireProviderScope } from "@/lib/mappings";
 import { assetTagField, lookupNinjaDevice, ninjaStatus } from "@/lib/ninja";
 import { CatalogError, lookupProduct } from "@/lib/product";
+import { PERMISSION_MESSAGES } from "@/lib/roles";
 import { route } from "@/lib/route";
 import { barcodeVariants } from "@/lib/scan";
 import { oneOf, text, ValidationError } from "@/lib/validate";
 
-export const GET = route("viewer", async ({ request }) => {
+export const GET = route("view", async ({ request }) => {
   const code = (new URL(request.url).searchParams.get("code") ?? "").trim().slice(0, 200);
   if (!code) return { items: [], devices: [] };
   const items = await sql(
@@ -33,17 +34,23 @@ export const GET = route("viewer", async ({ request }) => {
 
 // External calls require a deliberate action after the local scan. Never send arbitrary
 // QR payloads or private asset identifiers to a public product directory.
-export const POST = route("staff", async ({ body }) => {
+export const POST = route("view", async ({ body, viewer }) => {
   const source = oneOf(body, "source", ["product", "halo", "ninja"] as const);
   if (typeof body.code !== "string") throw new ValidationError("Enter a barcode or asset identifier.");
   const code = text(body, "code", { required: true, max: 128 });
   if (source === "product") {
+    if (!can(viewer, "manage_items")) {
+      return errorResponse(403, viewer.preview ? "The preview is read-only" : PERMISSION_MESSAGES.manage_items);
+    }
     try {
       return { product: await lookupProduct(code) };
     } catch (error) {
       if (error instanceof CatalogError) return errorResponse(502, error.message);
       throw error;
     }
+  }
+  if (!can(viewer, "manage_assets")) {
+    return errorResponse(403, viewer.preview ? "The preview is read-only" : PERMISSION_MESSAGES.manage_assets);
   }
 
   if (!/^[\p{L}\p{N} ._/#:+-]+$/u.test(code) || code.includes("://")) {

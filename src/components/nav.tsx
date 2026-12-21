@@ -12,6 +12,7 @@ import {
   Settings,
   Tags,
   ClipboardCheck,
+  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -29,17 +30,27 @@ const LINKS = [
   { href: "/devices", label: "Customer devices", icon: Laptop },
   { href: "/customers", label: "Customers", icon: Building2 },
   { href: "/reports", label: "Reports", icon: BarChart3 },
+  { href: "/accounts", label: "Accounts", icon: Users, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function Nav({ user, lowCount }: { user: { name: string; role: string }; lowCount: number }) {
+export function Nav({
+  user,
+  lowCount,
+  isAdmin = false,
+}: {
+  user: { name: string; role: string };
+  lowCount: number;
+  isAdmin?: boolean;
+}) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const visibleLinks = LINKS.filter((link) => !link.adminOnly || isAdmin);
 
   const links = (
     <nav className="flex flex-col gap-0.5">
-      {LINKS.map(({ href, label, icon: Icon }) => (
+      {visibleLinks.map(({ href, label, icon: Icon }) => (
         <Link
           key={href}
           href={href}

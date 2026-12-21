@@ -4,7 +4,7 @@ import { ArchiveButton } from "@/components/archive-button";
 import { MovementForm } from "@/components/movement-form";
 import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, Field, PageHeader, StockBadge } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
 import { getItem, listMovements } from "@/lib/queries";
@@ -15,7 +15,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   if (!Number.isInteger(id)) notFound();
   const item = await getItem(id);
   if (!item) notFound();
-  const canEdit = hasRole(viewer, "staff");
+  const canEdit = can(viewer, "manage_items");
   const [movements, customers, devices] = await Promise.all([
     listMovements({ itemId: id, limit: 200 }),
     canEdit ? sql<{ id: number; name: string }>("select id, name from customers order by name") : [],
@@ -43,7 +43,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
           <>
             <Link href={`/labels?items=${item.id}`} className="btn-secondary">Print label</Link>
             {canEdit && <Link href={`/items/${item.id}/edit`} className="btn-secondary">Edit</Link>}
-            {hasRole(viewer, "admin") && <ArchiveButton itemId={item.id} archived={item.archived} />}
+            {canEdit && <ArchiveButton itemId={item.id} archived={item.archived} />}
           </>
         }
       />
@@ -93,7 +93,11 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
           ) : (
             <Card title="Record stock movement">
               <p className="text-sm text-slate-500">
-                {item.archived ? "Restore this item to record movements." : "You have read-only access."}
+                {item.archived
+                  ? "Restore this item to record movements."
+                  : can(viewer, "checkout")
+                    ? "Use Checkout to take stock for a job. Direct stock adjustments require Inventory Manager or Admin."
+                    : "You have read-only access."}
               </p>
             </Card>
           )}

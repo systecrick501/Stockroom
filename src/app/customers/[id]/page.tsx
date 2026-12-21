@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { CustomerForm } from "@/components/customer-form";
 import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, DEVICE_STATUS_TONE, EmptyState, Field, PageHeader } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { formatDate, STATUS_LABELS } from "@/lib/format";
 import { getCustomer, listDevices, listMovements } from "@/lib/queries";
 
@@ -18,7 +18,9 @@ export default async function CustomerPage({
   const id = Number((await params).id);
   const customer = Number.isInteger(id) ? await getCustomer(id) : null;
   if (!customer) notFound();
-  const editing = (await searchParams).edit === "1" && hasRole(viewer, "staff");
+  const canEditCustomer = can(viewer, "manage_customers");
+  const canAddDevice = can(viewer, "manage_assets");
+  const editing = (await searchParams).edit === "1" && canEditCustomer;
   const [devices, movements] = await Promise.all([
     listDevices({ customerId: id }),
     listMovements({ customerId: id, limit: 100 }),
@@ -36,12 +38,14 @@ export default async function CustomerPage({
           </span>
         }
         actions={
-          hasRole(viewer, "staff") && (
+          (canAddDevice || canEditCustomer) && (
             <>
-              <Link href={`/devices/new?customer=${customer.id}`} className="btn-secondary">Add device</Link>
-              <Link href={editing ? `/customers/${customer.id}` : `/customers/${customer.id}?edit=1`} className="btn-secondary">
-                {editing ? "Done" : "Edit"}
-              </Link>
+              {canAddDevice && <Link href={`/devices/new?customer=${customer.id}`} className="btn-secondary">Add device</Link>}
+              {canEditCustomer && (
+                <Link href={editing ? `/customers/${customer.id}` : `/customers/${customer.id}?edit=1`} className="btn-secondary">
+                  {editing ? "Done" : "Edit"}
+                </Link>
+              )}
             </>
           )
         }

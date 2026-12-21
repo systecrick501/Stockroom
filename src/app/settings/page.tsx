@@ -1,7 +1,9 @@
 import { CheckCircle2, CircleDashed, PlugZap } from "lucide-react";
+import Link from "next/link";
 import { CompanyMappingsForm, CredentialStatus, IntegrationActions, IntegrationModeForm, NinjaFieldForm, PrefixForm, RoleSelect, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
 import { Badge, Card, PageHeader } from "@/components/ui";
-import { hasRole, pageViewer, ROLE_LABELS, type Role } from "@/lib/auth";
+import { listAccounts } from "@/lib/accounts";
+import { can, pageViewer, ROLE_LABELS } from "@/lib/auth";
 import { one, sql } from "@/lib/db";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { haloStatus } from "@/lib/halo";
@@ -10,22 +12,16 @@ import { getSupportContact } from "@/lib/labels";
 import { listCustomersForMapping, listMappings } from "@/lib/mappings";
 import { assetTagField, ninjaStatus } from "@/lib/ninja";
 import { nextAssetTag } from "@/lib/queries";
-
-const ROLE_HELP: Record<Role, string> = {
-  admin: "Everything, plus users and roles, categories, locations, archiving, company mappings, and HaloPSA / NinjaOne modes and sync.",
-  staff: "Add and edit items, devices and customers; record stock in/out and counts; scan.",
-  viewer: "See everything, print labels and export reports. No changes.",
-};
+import { ROLE_HELP, ROLES } from "@/lib/roles";
 
 export default async function SettingsPage() {
   const viewer = await pageViewer();
-  const isAdmin = hasRole(viewer, "admin");
+  const isAdmin = can(viewer, "admin");
+  const canManageTaxonomy = can(viewer, "manage_taxonomy");
   const halo = haloStatus();
   const ninja = ninjaStatus();
   const [users, categories, locations, prefix, nextTag, runs] = await Promise.all([
-    sql<{ id: number; name: string; email: string; kind: string; role: Role; last_seen_at: string }>(
-      "select id, name, email, kind, role, last_seen_at::text from app_users order by role = 'admin' desc, name",
-    ),
+    listAccounts(),
     sql<{ id: number; name: string; count: number }>(
       "select c.id, c.name, (select count(*)::int from items i where i.category_id = c.id) as count from categories c order by c.name",
     ),
@@ -199,18 +195,25 @@ export default async function SettingsPage() {
             <CompanyMappingsForm customers={mappingCustomers} mappings={mappings} canEdit={isAdmin} />
           </Card>
 
-          <Card title="Users & roles" padded={false}>
+          <Card
+            title="Accounts & roles"
+            padded={false}
+            actions={isAdmin && <Link href="/accounts" className="text-xs font-medium text-indigo-600 hover:underline">Manage accounts</Link>}
+          >
             <p className="px-5 pt-4 text-sm text-slate-500">
-              People appear here the first time they open the app with their Grok Build sign-in. The first person became admin;
-              everyone else starts as read-only until an admin changes their role.
+              People sign in with Grok Build. Admins can pre-assign roles by email or deactivate accounts on the Accounts page.
             </p>
             <table className="data-table mt-3">
-              <thead><tr><th>User</th><th>Last seen</th><th>Role</th></tr></thead>
+              <thead><tr><th>Account</th><th>Last seen</th><th>Role</th></tr></thead>
               <tbody>
                 {users.map((u) => (
-                  <tr key={u.id}>
+                  <tr key={u.id} className={u.active ? "" : "opacity-60"}>
                     <td>
-                      <div className="font-medium">{u.name}{u.id === viewer.id && <span className="ml-2 text-xs text-slate-400">(you)</span>}</div>
+                      <div className="font-medium">
+                        {u.name}
+                        {u.id === viewer.id && <span className="ml-2 text-xs text-slate-400">(you)</span>}
+                        {!u.active && <span className="ml-2"><Badge tone="red">Deactivated</Badge></span>}
+                      </div>
                       <div className="text-xs text-slate-500">{u.email || (u.kind === "key" ? "API key" : "")}</div>
                     </td>
                     <td className="text-slate-500">{relativeTime(u.last_seen_at)}</td>
@@ -222,8 +225,8 @@ export default async function SettingsPage() {
           </Card>
 
           <div className="grid gap-6 sm:grid-cols-2">
-            <Card title="Categories"><TaxonomyManager kind="category" rows={categories} canEdit={isAdmin} /></Card>
-            <Card title="Locations"><TaxonomyManager kind="location" rows={locations} canEdit={isAdmin} /></Card>
+            <Card title="Categories"><TaxonomyManager kind="category" rows={categories} canEdit={canManageTaxonomy} /></Card>
+            <Card title="Locations"><TaxonomyManager kind="location" rows={locations} canEdit={canManageTaxonomy} /></Card>
           </div>
         </div>
 
@@ -234,7 +237,7 @@ export default async function SettingsPage() {
             <div className="mt-3"><Badge tone="indigo">{ROLE_LABELS[viewer.role]}</Badge></div>
             {viewer.preview && <p className="mt-2 text-xs text-amber-700">Preview build: read-only regardless of role ({ROLE_LABELS[viewer.assignedRole]}).</p>}
             <dl className="mt-4 space-y-3">
-              {(Object.keys(ROLE_HELP) as Role[]).map((r) => (
+              {ROLES.map((r) => (
                 <div key={r}>
                   <dt className="text-xs font-semibold text-slate-700">{ROLE_LABELS[r]}</dt>
                   <dd className="text-xs text-slate-500">{ROLE_HELP[r]}</dd>

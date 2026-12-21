@@ -1,7 +1,7 @@
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { Card, EmptyState, PageHeader, StockBadge } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { formatMoney } from "@/lib/format";
 import { listItems, listOptions } from "@/lib/queries";
 
@@ -32,7 +32,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
         actions={
           <>
             <Link href={`/labels?items=${items.map((i) => i.id).join(",")}`} className="btn-secondary">Print labels</Link>
-            {hasRole(viewer, "staff") && <Link href="/items/new" className="btn-primary">Add item</Link>}
+            {can(viewer, "manage_items") && <Link href="/items/new" className="btn-primary">Add item</Link>}
           </>
         }
       />

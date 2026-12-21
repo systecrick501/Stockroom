@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { CheckinForm } from "@/components/checkin-form";
 import { Badge, Card, Field, PageHeader, ReadOnlyNotice } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { getCheckoutSession } from "@/lib/checkout";
 import { formatDateTime } from "@/lib/format";
 
@@ -11,7 +11,7 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
   if (!Number.isInteger(id) || id <= 0) notFound();
   const session = await getCheckoutSession(id);
   if (!session) notFound();
-  const canEdit = hasRole(viewer, "staff");
+  const canEdit = can(viewer, "checkout");
   const open = session.status === "open";
 
   return (

@@ -1,7 +1,7 @@
 import { Search } from "lucide-react";
 import Link from "next/link";
 import { Badge, Card, DEVICE_STATUS_TONE, EmptyState, PageHeader } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { formatDate, STATUS_LABELS } from "@/lib/format";
 import { DEVICE_STATUSES, listDevices } from "@/lib/queries";
@@ -33,7 +33,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
         actions={
           <>
             <Link href={`/labels?devices=${devices.map((d) => d.id).join(",")}`} className="btn-secondary">Print asset tags</Link>
-            {hasRole(viewer, "staff") && <Link href="/devices/new" className="btn-primary">Add device</Link>}
+            {can(viewer, "manage_assets") && <Link href="/devices/new" className="btn-primary">Add device</Link>}
           </>
         }
       />

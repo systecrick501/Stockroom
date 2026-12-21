@@ -2,7 +2,7 @@ import { lookupCheckoutItem, searchCheckoutItems } from "@/lib/checkout";
 import { route } from "@/lib/route";
 import { ValidationError } from "@/lib/validate";
 
-export const GET = route("staff", async ({ request }) => {
+export const GET = route("checkout", async ({ request }) => {
   const code = (new URL(request.url).searchParams.get("code") ?? "").trim();
   if (!code) throw new ValidationError("Type an item name, barcode, or SKU.");
   const exact = await lookupCheckoutItem(code);

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { DeviceNoteForm, DeviceReplacementForm, DeviceStatusForm, NinjaPushButton } from "@/components/device-actions";
 import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, DEVICE_STATUS_TONE, Field, PageHeader } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { getIntegrationSettings } from "@/lib/integrations";
 import { ninjaWriteAllowed } from "@/lib/integration-mode";
 import { assetTagField, ninjaStatus } from "@/lib/ninja";
@@ -20,7 +20,7 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
     listMovements({ deviceId: id, limit: 200 }),
     listReplacementCandidates(device.customer_id, device.id, device.replaced_by_id),
   ]);
-  const canEdit = hasRole(viewer, "staff");
+  const canEdit = can(viewer, "manage_assets");
   const modes = await getIntegrationSettings();
   const ninjaWriteOn = ninjaStatus().configured && ninjaWriteAllowed(modes.ninjaMode, modes.ninjaWriteEnabled);
   const ninjaField = device.ninja_device_id ? await assetTagField() : "";

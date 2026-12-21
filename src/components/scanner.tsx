@@ -20,10 +20,16 @@ export function Scanner({
   options,
   customers,
   devices,
+  canManageItems = false,
+  canManageAssets = false,
+  canCheckout = false,
 }: {
   options: ScanOptions | null;
   customers: { id: number; name: string }[];
   devices: { id: number; asset_tag: string; label: string; customer_id: number | null }[];
+  canManageItems?: boolean;
+  canManageAssets?: boolean;
+  canCheckout?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
@@ -187,7 +193,7 @@ export function Scanner({
                     <div className={`text-2xl font-semibold tabular-nums ${item.quantity <= item.reorder_threshold ? "text-amber-600" : ""}`}>{item.quantity}</div>
                   </div>
                 </div>
-                {options && (
+                {canManageItems ? (
                   <div className="mt-4 border-t border-slate-100 pt-4">
                     <MovementForm
                       key={item.id}
@@ -201,7 +207,11 @@ export function Scanner({
                       }
                     />
                   </div>
-                )}
+                ) : canCheckout ? (
+                  <div className="mt-4 border-t border-slate-100 pt-4">
+                    <Link href="/checkout/new" className="btn-secondary">Check out stock for a job</Link>
+                  </div>
+                ) : null}
               </div>
             ))}
             {result.devices.map((d) => (
@@ -215,19 +225,23 @@ export function Scanner({
                 </div>
               </Link>
             ))}
-            {options && !result.items.length && !result.devices.length && isRetailCode(result.code) && (
+            {options && canManageItems && !result.items.length && !result.devices.length && isRetailCode(result.code) && (
               <ProductLookup code={result.code} options={options} />
             )}
-            {options && (!result.items.length || result.devices.length > 0) && (
+            {options && canManageAssets && (!result.items.length || result.devices.length > 0) && (
               <DeviceLookups code={result.code} options={options} />
             )}
             {result.items.length === 0 && result.devices.length === 0 && (
               <div className="card p-5">
                 <p className="text-sm font-medium">No local match in Stockroom.</p>
-                {options && (
+                {(canManageItems || canManageAssets) && (
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {result.code.length <= 128 && <Link href={`/items/new?barcode=${encodeURIComponent(result.code)}`} className="btn-secondary">Create item manually</Link>}
-                    {result.code.length <= 64 && <Link href={`/devices/new?tag=${encodeURIComponent(result.code)}`} className="btn-secondary">Add as device asset tag</Link>}
+                    {canManageItems && result.code.length <= 128 && (
+                      <Link href={`/items/new?barcode=${encodeURIComponent(result.code)}`} className="btn-secondary">Create item manually</Link>
+                    )}
+                    {canManageAssets && result.code.length <= 64 && (
+                      <Link href={`/devices/new?tag=${encodeURIComponent(result.code)}`} className="btn-secondary">Add as device asset tag</Link>
+                    )}
                   </div>
                 )}
               </div>

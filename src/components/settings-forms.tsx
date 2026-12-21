@@ -3,6 +3,7 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ROLE_LABELS, ROLES } from "@/lib/roles";
 import type { SupportContact } from "@/lib/labels";
 import { api, formValues } from "./api";
 
@@ -14,7 +15,7 @@ export function RoleSelect({ userId, role, disabled }: { userId: number; role: s
     <div>
       <select
         aria-label="Role"
-        className="input w-36 py-1.5"
+        className="input w-44 py-1.5"
         value={value}
         disabled={disabled}
         onChange={async (e) => {
@@ -31,9 +32,9 @@ export function RoleSelect({ userId, role, disabled }: { userId: number; role: s
           }
         }}
       >
-        <option value="admin">Admin</option>
-        <option value="staff">Staff</option>
-        <option value="viewer">Read-only</option>
+        {ROLES.map((r) => (
+          <option key={r} value={r}>{ROLE_LABELS[r]}</option>
+        ))}
       </select>
       {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
     </div>

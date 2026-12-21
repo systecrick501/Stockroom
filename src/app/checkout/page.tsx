@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Badge, Card, EmptyState, PageHeader, ReadOnlyNotice } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { listCheckoutLines, listCheckoutSessions } from "@/lib/checkout";
 import { formatDateTime } from "@/lib/format";
 
@@ -16,7 +16,7 @@ function sessionLabel(session: {
 
 export default async function CheckoutPage() {
   const viewer = await pageViewer();
-  const canEdit = hasRole(viewer, "staff");
+  const canEdit = can(viewer, "checkout");
   const [open, closed] = await Promise.all([listCheckoutSessions("open"), listCheckoutSessions("closed")]);
   const lines = await listCheckoutLines(open.map((session) => session.id));
   const linesBySession = new Map<number, typeof lines>();

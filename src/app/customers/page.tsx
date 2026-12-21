@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { listCustomers } from "@/lib/queries";
 
 export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
@@ -12,7 +12,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       <PageHeader
         title="Customers"
         description="Clients whose devices you manage. Synced from HaloPSA and NinjaOne when those integrations are on."
-        actions={hasRole(viewer, "staff") && <Link href="/customers/new" className="btn-primary">Add customer</Link>}
+        actions={can(viewer, "manage_customers") && <Link href="/customers/new" className="btn-primary">Add customer</Link>}
       />
       <form className="card mb-4 flex gap-2 p-4">
         <input name="q" defaultValue={q} placeholder="Search customers…" className="input" />

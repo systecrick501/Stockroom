@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
 import { Card, PageHeader } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { codeSvg, getSupportContact, printedHostname, type SupportContact } from "@/lib/labels";
 import systecLogo from "./systec-logo.png";
@@ -91,7 +91,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
         {contact && !contact.phone && !contact.address && (
           <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             Customer tags will print with the SysTec logo but no support contact details.{" "}
-            {hasRole(viewer, "admin")
+            {can(viewer, "admin")
               ? <Link href="/settings#support-contact" className="font-medium underline">Add Systec contact info</Link>
               : "Ask an admin to add Systec contact info in Settings."}
           </p>
@@ -119,7 +119,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
           const bar = format !== "qr" ? codeSvg(l.code, "barcode") : null;
           if (l.customerAsset && contact) {
             return (
-              <CustomerTag key={l.key} code={l.code} asset={l.customerAsset} canEdit={hasRole(viewer, "staff")}
+              <CustomerTag key={l.key} code={l.code} asset={l.customerAsset} canEdit={can(viewer, "manage_assets")}
                 qr={qr} bar={bar} contact={contact} layout={layout} />
             );
           }

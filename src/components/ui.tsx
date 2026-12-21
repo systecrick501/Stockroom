@@ -122,10 +122,10 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-export function ReadOnlyNotice() {
+export function ReadOnlyNotice({ message }: { message?: string } = {}) {
   return (
     <div className="no-print mb-4 rounded-lg border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm text-slate-600">
-      You have read-only access. Ask an admin for the Staff role to make changes.
+      {message ?? "You have read-only access. Ask an admin to update your role to make changes."}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { DeviceForm } from "@/components/device-form";
 import { Card, PageHeader, ReadOnlyNotice } from "@/components/ui";
-import { hasRole, pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { getDevice, nextAssetTag } from "@/lib/queries";
 
@@ -24,7 +24,7 @@ export default async function NewDevicePage({
         back={{ href: replacing ? `/devices/${replacing.id}` : "/devices", label: replacing ? replacing.asset_tag : "Customer devices" }}
         description={replacing ? "The new device stays in Stockroom. Saving it records the replacement on both devices and does not write to Halo or NinjaOne." : undefined}
       />
-      {hasRole(viewer, "staff") ? (
+      {can(viewer, "manage_assets") ? (
         <Card className="max-w-3xl">
           <DeviceForm
             customers={customers}
