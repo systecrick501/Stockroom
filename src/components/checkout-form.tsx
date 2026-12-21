@@ -179,6 +179,66 @@ export function CheckoutForm({
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="min-w-0 space-y-4">
+        <div className="card space-y-4 p-5">
+          <h2 className="text-sm font-semibold text-slate-800">Job details</h2>
+          <div>
+            <label className="field-label" htmlFor="checkout-kind">Checkout type</label>
+            <select
+              id="checkout-kind"
+              className="input"
+              value={kind}
+              onChange={(e) => setKind(e.target.value as "onsite" | "other")}
+            >
+              <option value="onsite">Onsite job</option>
+              <option value="other">Other checkout</option>
+            </select>
+          </div>
+          {kind === "onsite" ? (
+            <>
+              <div>
+                <label className="field-label" htmlFor="checkout-customer">Customer (optional)</label>
+                <select
+                  id="checkout-customer"
+                  className="input"
+                  value={customerId}
+                  onChange={(e) => {
+                    setCustomerId(e.target.value);
+                    setDeviceId("");
+                  }}
+                >
+                  <option value="">No customer</option>
+                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="field-label" htmlFor="checkout-reference">Ticket or PO (optional)</label>
+                <input id="checkout-reference" className="input" value={reference} onChange={(e) => setReference(e.target.value)} />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="checkout-device">Device (optional)</label>
+                <select id="checkout-device" className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
+                  <option value="">No device</option>
+                  {visibleDevices.map((d) => (
+                    <option key={d.id} value={d.id}>{d.asset_tag}{d.label ? ` · ${d.label}` : ""}</option>
+                  ))}
+                </select>
+              </div>
+            </>
+          ) : (
+            <div>
+              <label className="field-label" htmlFor="checkout-reason">Reason</label>
+              <input
+                id="checkout-reason"
+                className="input"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Van restock, loaner kit…"
+                required
+              />
+            </div>
+          )}
+        </div>
+
         <div className="card overflow-hidden">
           <div className="border-b border-slate-100 p-4">
             <label className="field-label" htmlFor="checkout-item-search">Quick pick &amp; scan</label>
@@ -189,7 +249,6 @@ export function CheckoutForm({
                   ref={searchInputRef}
                   id="checkout-item-search"
                   type="search"
-                  autoFocus
                   className="input pl-9"
                   placeholder="Search by name, SKU, or scan barcode…"
                   value={query}
@@ -278,65 +337,6 @@ export function CheckoutForm({
                 );
               })}
             </ul>
-          )}
-        </div>
-
-        <div className="card space-y-4 p-5">
-          <div>
-            <label className="field-label" htmlFor="checkout-kind">Checkout type</label>
-            <select
-              id="checkout-kind"
-              className="input"
-              value={kind}
-              onChange={(e) => setKind(e.target.value as "onsite" | "other")}
-            >
-              <option value="onsite">Onsite job</option>
-              <option value="other">Other checkout</option>
-            </select>
-          </div>
-          {kind === "onsite" ? (
-            <>
-              <div>
-                <label className="field-label" htmlFor="checkout-customer">Customer (optional)</label>
-                <select
-                  id="checkout-customer"
-                  className="input"
-                  value={customerId}
-                  onChange={(e) => {
-                    setCustomerId(e.target.value);
-                    setDeviceId("");
-                  }}
-                >
-                  <option value="">No customer</option>
-                  {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="field-label" htmlFor="checkout-reference">Ticket or PO (optional)</label>
-                <input id="checkout-reference" className="input" value={reference} onChange={(e) => setReference(e.target.value)} />
-              </div>
-              <div>
-                <label className="field-label" htmlFor="checkout-device">Device (optional)</label>
-                <select id="checkout-device" className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
-                  <option value="">No device</option>
-                  {visibleDevices.map((d) => (
-                    <option key={d.id} value={d.id}>{d.asset_tag}{d.label ? ` · ${d.label}` : ""}</option>
-                  ))}
-                </select>
-              </div>
-            </>
-          ) : (
-            <div>
-              <label className="field-label" htmlFor="checkout-reason">Reason</label>
-              <input
-                id="checkout-reason"
-                className="input"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Van restock, loaner kit…"
-                required
-              />
-            </div>
           )}
         </div>
       </div>
