@@ -1,6 +1,7 @@
 .git
 .gitignore
 .next
+.next-prod
 .pglite
 node_modules
 npm-debug.log*
