@@ -9,7 +9,6 @@ import {
   normalizeEmail,
   normalizeRole,
   PERMISSION_MESSAGES,
-  ROLE_LABELS,
   roleCan,
   type Permission,
   type Role,
@@ -267,5 +266,12 @@ export async function authorize(request: Request, permission: Permission): Promi
 
 export async function countActiveAdmins(): Promise<number> {
   const rows = await sql<{ n: number }>("select count(*)::int as n from app_users where role = 'admin' and active");
+  return rows[0]?.n ?? 0;
+}
+
+export async function countActivePasswordAdmins(): Promise<number> {
+  const rows = await sql<{ n: number }>(
+    "select count(*)::int as n from app_users where role = 'admin' and active and password_hash is not null",
+  );
   return rows[0]?.n ?? 0;
 }

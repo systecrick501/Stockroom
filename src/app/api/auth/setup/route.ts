@@ -49,7 +49,7 @@ export async function POST(request: Request) {
 
   const created = await transaction(async (q) => {
     const existingAdmins = await q<{ n: number }>(
-      "select count(*)::int as n from app_users where role = 'admin' and active",
+      "select count(*)::int as n from app_users where role = 'admin' and active and password_hash is not null",
     );
     if ((existingAdmins[0]?.n ?? 0) > 0) {
       return null;

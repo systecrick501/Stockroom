@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { FirstAdminSetupForm, SignInForm, SignOutButton } from "@/components/auth-forms";
 import { BrandMark } from "@/components/brand";
 import { Nav } from "@/components/nav";
-import { can, countActiveAdmins, currentViewer, isSelfHostedAuth, ROLE_LABELS } from "@/lib/auth";
+import { can, countActivePasswordAdmins, currentViewer, isSelfHostedAuth, ROLE_LABELS } from "@/lib/auth";
 import { one } from "@/lib/db";
 import { APP_NAME, APP_TITLE } from "@/lib/theme";
 import "./globals.css";
@@ -22,7 +22,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const viewer = await currentViewer();
   const activeViewer = viewer?.active ? viewer : null;
   const selfHosted = isSelfHostedAuth();
-  const needsSetup = !viewer && selfHosted ? (await countActiveAdmins()) === 0 : false;
+  const needsSetup = !viewer && selfHosted ? (await countActivePasswordAdmins()) === 0 : false;
   const low = activeViewer
     ? await one<{ n: number }>(
         "select count(*)::int as n from items where not archived and quantity <= reorder_threshold",
