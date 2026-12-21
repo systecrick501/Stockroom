@@ -54,7 +54,7 @@ const TONES = {
   amber: "bg-amber-50 text-amber-700 ring-amber-200",
   red: "bg-rose-50 text-rose-700 ring-rose-200",
   blue: "bg-sky-50 text-sky-700 ring-sky-200",
-  indigo: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  indigo: "bg-brand-soft text-brand ring-brand/20",
   violet: "bg-violet-50 text-violet-700 ring-violet-200",
 } as const;
 
@@ -90,7 +90,7 @@ export function Stat({ label, value, hint, tone = "slate", href, icon }: {
   href?: string;
   icon?: ReactNode;
 }) {
-  const accent = { slate: "text-slate-900", amber: "text-amber-600", red: "text-rose-600", indigo: "text-indigo-600" }[tone];
+  const accent = { slate: "text-slate-900", amber: "text-amber-600", red: "text-rose-600", indigo: "text-brand" }[tone];
   const body = (
     <div className="card h-full p-5 transition hover:border-slate-300">
       <div className="flex items-center justify-between text-sm text-slate-500">

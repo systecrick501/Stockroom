@@ -2,7 +2,7 @@ import { ArrowDownLeft, ArrowUpRight, SlidersHorizontal } from "lucide-react";
 
 const STYLES = {
   in: { cls: "bg-emerald-50 text-emerald-600", Icon: ArrowDownLeft, label: "Stock in" },
-  out: { cls: "bg-indigo-50 text-indigo-600", Icon: ArrowUpRight, label: "Stock out" },
+  out: { cls: "bg-brand-soft text-brand", Icon: ArrowUpRight, label: "Stock out" },
   adjust: { cls: "bg-amber-50 text-amber-600", Icon: SlidersHorizontal, label: "Adjustment" },
 } as const;
 

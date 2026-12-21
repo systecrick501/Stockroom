@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { BrandMark } from "@/components/brand";
 import { Nav } from "@/components/nav";
 import { currentViewer, ROLE_LABELS } from "@/lib/auth";
 import { one } from "@/lib/db";
+import { APP_NAME, APP_TITLE } from "@/lib/theme";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Stockroom – Inventory",
+  title: APP_TITLE,
   description: "Inventory, stock movements and customer asset tracking",
 };
 
@@ -39,10 +41,14 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             </div>
           </>
         ) : (
-          <main className="grid min-h-screen place-items-center px-6">
-            <div className="card max-w-sm p-8 text-center">
-              <h1 className="text-lg font-semibold">Sign in required</h1>
-              <p className="mt-2 text-sm text-slate-500">
+          <main className="grid min-h-screen place-items-center bg-brand-navy px-6">
+            <div className="card w-full max-w-sm p-8 text-center">
+              <div className="mx-auto mb-4 grid w-48 place-items-center rounded-lg bg-black px-3 py-2">
+                <BrandMark className="h-auto w-full" />
+              </div>
+              <p className="text-xs font-semibold tracking-wide text-brand uppercase">{APP_NAME}</p>
+              <h1 className="mt-2 text-lg font-semibold text-slate-900">Sign in required</h1>
+              <p className="mt-2 text-sm text-brand-gray">
                 Open this app from its Grok Build link while signed in to see your inventory.
               </p>
             </div>

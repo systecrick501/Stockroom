@@ -1,5 +1,8 @@
 # Stockroom – inventory & customer asset tracking
 
+The display name and Systec colors live in `src/lib/theme.ts` and `src/app/globals.css`. Keep the
+name Stockroom until a new one is chosen; change `APP_NAME` there when it is.
+
 Inventory system for an IT / MSP shop: stock items, low-stock alerts, a full stock movement log, barcode/QR
 scanning and labels, customer device asset tags, reports with CSV export, and HaloPSA + NinjaOne integrations.
 
