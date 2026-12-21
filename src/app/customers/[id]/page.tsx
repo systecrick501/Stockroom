@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CustomerForm } from "@/components/customer-form";
+import { DeleteCustomerButton } from "@/components/delete-customer-button";
 import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, DEVICE_STATUS_TONE, EmptyState, Field, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
@@ -42,9 +43,16 @@ export default async function CustomerPage({
             <>
               {canAddDevice && <Link href={`/devices/new?customer=${customer.id}`} className="btn-secondary">Add device</Link>}
               {canEditCustomer && (
-                <Link href={editing ? `/customers/${customer.id}` : `/customers/${customer.id}?edit=1`} className="btn-secondary">
-                  {editing ? "Done" : "Edit"}
-                </Link>
+                <>
+                  <Link href={editing ? `/customers/${customer.id}` : `/customers/${customer.id}?edit=1`} className="btn-secondary">
+                    {editing ? "Done" : "Edit"}
+                  </Link>
+                  <DeleteCustomerButton
+                    customerId={customer.id}
+                    customerName={customer.name}
+                    deviceCount={devices.length}
+                  />
+                </>
               )}
             </>
           )
