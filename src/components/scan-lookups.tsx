@@ -129,7 +129,7 @@ export function DeviceLookups({ code, options }: { code: string; options: ScanOp
       </p>
       {(["halo", "ninja"] as const).map((source) => options[source]
         ? <AssetLookup key={source} code={code} source={source} />
-        : <p key={source} className="text-sm text-slate-500">{providers[source]} · Not configured</p>
+        : <p key={source} className="text-sm text-slate-500">{providers[source]} · Disabled or not configured</p>
       )}
       {(!options.halo || !options.ninja) && (
         <Link href="/settings" className="text-sm text-indigo-600 hover:underline">Integration settings</Link>

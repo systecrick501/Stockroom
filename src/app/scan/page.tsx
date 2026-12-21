@@ -3,13 +3,14 @@ import { PageHeader } from "@/components/ui";
 import { hasRole, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { haloStatus } from "@/lib/halo";
+import { getIntegrationSettings } from "@/lib/integrations";
 import { ninjaStatus } from "@/lib/ninja";
 import { listOptions } from "@/lib/queries";
 
 export default async function ScanPage() {
   const viewer = await pageViewer();
   const canEdit = hasRole(viewer, "staff");
-  const [customers, devices, categories, locations] = canEdit
+  const [customers, devices, categories, locations, modes] = canEdit
     ? await Promise.all([
         sql<{ id: number; name: string }>("select id, name from customers order by name"),
         sql<{ id: number; asset_tag: string; label: string; customer_id: number | null }>(
@@ -17,8 +18,9 @@ export default async function ScanPage() {
         ),
         listOptions("categories"),
         listOptions("locations"),
+        getIntegrationSettings(),
       ])
-    : [[], [], [], []];
+    : [[], [], [], [], { haloMode: "disabled" as const, ninjaMode: "disabled" as const, ninjaWriteEnabled: false }];
   return (
     <>
       <PageHeader
@@ -29,7 +31,9 @@ export default async function ScanPage() {
         customers={customers}
         devices={devices}
         options={canEdit ? {
-          categories, locations, halo: haloStatus().configured, ninja: ninjaStatus().configured,
+          categories, locations,
+          halo: haloStatus().configured && modes.haloMode === "read_only",
+          ninja: ninjaStatus().configured && modes.ninjaMode === "read_only",
         } : null}
       />
     </>

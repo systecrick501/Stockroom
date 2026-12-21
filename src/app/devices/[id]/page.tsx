@@ -4,6 +4,8 @@ import { DeviceNoteForm, DeviceReplacementForm, DeviceStatusForm, NinjaPushButto
 import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, DEVICE_STATUS_TONE, Field, PageHeader } from "@/components/ui";
 import { hasRole, pageViewer } from "@/lib/auth";
+import { getIntegrationSettings } from "@/lib/integrations";
+import { ninjaWriteAllowed } from "@/lib/integration-mode";
 import { assetTagField, ninjaStatus } from "@/lib/ninja";
 import { formatDate, formatDateTime, STATUS_LABELS } from "@/lib/format";
 import { deviceEvents, getDevice, listMovements, listReplacementCandidates } from "@/lib/queries";
@@ -19,7 +21,8 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
     listReplacementCandidates(device.customer_id, device.id, device.replaced_by_id),
   ]);
   const canEdit = hasRole(viewer, "staff");
-  const ninjaOn = ninjaStatus().configured;
+  const modes = await getIntegrationSettings();
+  const ninjaWriteOn = ninjaStatus().configured && ninjaWriteAllowed(modes.ninjaMode, modes.ninjaWriteEnabled);
   const ninjaField = device.ninja_device_id ? await assetTagField() : "";
   const today = new Date().toISOString().slice(0, 10);
   const warrantyExpired = device.warranty_expires && device.warranty_expires < today;
@@ -145,7 +148,10 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
                   )}
                 </p>
                 {device.ninja_tag_error && <p className="mt-2 text-xs text-rose-600">{device.ninja_tag_error}</p>}
-                {canEdit && ninjaOn && <div className="mt-3"><NinjaPushButton deviceId={device.id} /></div>}
+                {canEdit && ninjaWriteOn && <div className="mt-3"><NinjaPushButton deviceId={device.id} /></div>}
+                {canEdit && device.ninja_device_id && !ninjaWriteOn && (
+                  <p className="mt-2 text-xs text-slate-500">NinjaOne tag writes stay off until an admin opts in under Settings.</p>
+                )}
               </Card>
             )}
           </div>

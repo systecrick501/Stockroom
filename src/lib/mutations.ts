@@ -354,17 +354,15 @@ function customerFields(body: Body) {
     email: text(body, "email", { max: 200 }),
     phone: text(body, "phone", { max: 50 }),
     notes: text(body, "notes", { max: 4000 }),
-    halo_client_id: integer(body, "halo_client_id", { min: 1, label: "Halo client ID" }),
-    ninja_org_id: integer(body, "ninja_org_id", { min: 1, label: "NinjaOne organization ID" }),
   };
 }
 
 export async function createCustomer(body: Body) {
   const f = customerFields(body);
   const row = await one<{ id: number }>(
-    `insert into customers (name, contact_name, email, phone, notes, halo_client_id, ninja_org_id)
-     values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-    [f.name, f.contact_name, f.email, f.phone, f.notes, f.halo_client_id, f.ninja_org_id],
+    `insert into customers (name, contact_name, email, phone, notes)
+     values ($1, $2, $3, $4, $5) returning id`,
+    [f.name, f.contact_name, f.email, f.phone, f.notes],
   );
   return { id: row!.id };
 }
@@ -372,10 +370,9 @@ export async function createCustomer(body: Body) {
 export async function updateCustomer(id: number, body: Body) {
   const f = customerFields(body);
   const row = await one(
-    `update customers set name = $2, contact_name = $3, email = $4, phone = $5, notes = $6, halo_client_id = $7,
-       ninja_org_id = $8, updated_at = now()
+    `update customers set name = $2, contact_name = $3, email = $4, phone = $5, notes = $6, updated_at = now()
      where id = $1 returning id`,
-    [id, f.name, f.contact_name, f.email, f.phone, f.notes, f.halo_client_id, f.ninja_org_id],
+    [id, f.name, f.contact_name, f.email, f.phone, f.notes],
   );
   if (!row) throw new ValidationError("Customer not found");
   return { id };

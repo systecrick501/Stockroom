@@ -1,16 +1,18 @@
 import { CheckCircle2, CircleDashed, PlugZap } from "lucide-react";
-import { IntegrationActions, NinjaFieldForm, PrefixForm, RoleSelect, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
+import { CompanyMappingsForm, CredentialStatus, IntegrationActions, IntegrationModeForm, NinjaFieldForm, PrefixForm, RoleSelect, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { hasRole, pageViewer, ROLE_LABELS, type Role } from "@/lib/auth";
 import { one, sql } from "@/lib/db";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { haloStatus } from "@/lib/halo";
+import { getIntegrationSettings } from "@/lib/integrations";
 import { getSupportContact } from "@/lib/labels";
+import { listCustomersForMapping, listMappings } from "@/lib/mappings";
 import { assetTagField, ninjaStatus } from "@/lib/ninja";
 import { nextAssetTag } from "@/lib/queries";
 
 const ROLE_HELP: Record<Role, string> = {
-  admin: "Everything, plus users and roles, categories, locations, archiving and HaloPSA / NinjaOne sync.",
+  admin: "Everything, plus users and roles, categories, locations, archiving, company mappings, and HaloPSA / NinjaOne modes and sync.",
   staff: "Add and edit items, devices and customers; record stock in/out and counts; scan.",
   viewer: "See everything, print labels and export reports. No changes.",
 };
@@ -56,6 +58,11 @@ export default async function SettingsPage() {
     assetTagField(),
     getSupportContact(),
   ]);
+  const [mappingCustomers, mappings, modes] = await Promise.all([
+    listCustomersForMapping(),
+    listMappings(),
+    getIntegrationSettings(),
+  ]);
 
   return (
     <>
@@ -65,12 +72,17 @@ export default async function SettingsPage() {
         <div className="space-y-6 lg:col-span-2">
           <Card
             title={<span className="flex items-center gap-2"><PlugZap className="h-4 w-4 text-indigo-500" /> HaloPSA integration</span>}
-            actions={halo.configured ? <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Configured</Badge> : <Badge><CircleDashed className="h-3 w-3" /> Not configured</Badge>}
+            actions={
+              modes.haloMode === "disabled"
+                ? <Badge><CircleDashed className="h-3 w-3" /> Disabled</Badge>
+                : halo.configured
+                  ? <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Read-only</Badge>
+                  : <Badge><CircleDashed className="h-3 w-3" /> Not configured</Badge>
+            }
           >
             <p className="text-sm text-slate-600">
-              Pulls HaloPSA <strong>clients</strong> into Customers and <strong>assets</strong> into Customer devices, matching by Halo ID first,
-              then by customer name or asset tag. Linked records show their Halo client / asset ID, and stock issued to a customer or device
-              is tied to that Halo client and asset. The app works fully without it.
+              HaloPSA starts disabled. Read-only syncs clients and assets only for customers with an enabled company mapping below.
+              Unmapped companies are not imported. The app works fully without Halo.
             </p>
 
             <dl className="mt-4 grid gap-3 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-2">
@@ -80,25 +92,18 @@ export default async function SettingsPage() {
               <div><dt className="text-xs text-slate-500">Linked devices</dt><dd>{linked?.devices ?? 0}</dd></div>
             </dl>
 
-            {!halo.configured && (
-              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                <p className="font-medium">To turn it on, add these app secrets:</p>
-                <ul className="mt-2 space-y-1">
-                  {["HALO_BASE_URL", "HALO_CLIENT_ID", "HALO_CLIENT_SECRET", "HALO_TENANT"].map((n) => (
-                    <li key={n} className="flex items-center gap-2">
-                      <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs">{n}</code>
-                      {halo.missing.includes(n) ? <span className="text-xs text-amber-700">missing</span> : n === "HALO_TENANT" ? <span className="text-xs text-amber-700">optional (needed for Halo-hosted)</span> : <span className="text-xs text-emerald-700">set</span>}
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-3 text-xs text-amber-800">
-                  In HaloPSA: Configuration → Integrations → HaloPSA API → View Applications → New. Choose
-                  &quot;Client ID and Secret (Services)&quot;, give it an agent to log in as, and grant <code>read:customers</code>, <code>read:assets</code> (or <code>all</code>) permissions.
-                </p>
-              </div>
-            )}
+            <CredentialStatus
+              names={["HALO_BASE_URL", "HALO_CLIENT_ID", "HALO_CLIENT_SECRET", "HALO_TENANT"]}
+              missing={halo.tenantSet ? halo.missing : [...halo.missing, "HALO_TENANT"]}
+              optional={["HALO_TENANT"]}
+            />
+            <p className="mt-3 text-xs text-slate-500">
+              In HaloPSA: Configuration → Integrations → HaloPSA API → View Applications → New. Choose
+              &quot;Client ID and Secret (Services)&quot;, give it an agent to log in as, and grant <code>read:customers</code>, <code>read:assets</code> (or <code>all</code>) permissions.
+              Enter the values in App Secrets, not in this form and not in chat.
+            </p>
 
-            <div className="mt-4"><IntegrationActions kind="halo" configured={halo.configured} canEdit={isAdmin} /></div>
+            <div className="mt-4"><IntegrationActions kind="halo" configured={halo.configured} readOnly={modes.haloMode === "read_only"} canEdit={isAdmin} /></div>
 
             {runs.length > 0 && (
               <div className="mt-5">
@@ -123,12 +128,17 @@ export default async function SettingsPage() {
 
           <Card
             title={<span className="flex items-center gap-2"><PlugZap className="h-4 w-4 text-emerald-500" /> NinjaOne RMM integration</span>}
-            actions={ninja.configured ? <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> Configured</Badge> : <Badge><CircleDashed className="h-3 w-3" /> Not configured</Badge>}
+            actions={
+              modes.ninjaMode === "disabled"
+                ? <Badge><CircleDashed className="h-3 w-3" /> Disabled</Badge>
+                : ninja.configured
+                  ? <Badge tone="green"><CheckCircle2 className="h-3 w-3" /> {modes.ninjaWriteEnabled ? "Read-only + writes" : "Read-only"}</Badge>
+                  : <Badge><CircleDashed className="h-3 w-3" /> Not configured</Badge>
+            }
           >
             <p className="text-sm text-slate-600">
-              Pulls NinjaOne <strong>organizations</strong> into Customers and <strong>devices</strong> into Customer devices. Devices match by
-              NinjaOne ID, then serial number, then hostname, so a device already linked to a Halo asset gets its NinjaOne link on the same record.
-              New NinjaOne devices get the next asset tag, and every linked device&apos;s asset tag is written back to NinjaOne in the custom field below.
+              NinjaOne starts disabled. Read-only syncs organizations and devices only for customers with an enabled company mapping below.
+              Asset tags are written back only after a separate write opt-in, and only for those mapped customers.
             </p>
 
             <dl className="mt-4 grid gap-3 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-3">
@@ -141,27 +151,19 @@ export default async function SettingsPage() {
 
             <div className="mt-4"><NinjaFieldForm field={ninjaField} canEdit={isAdmin} /></div>
 
-            {!ninja.configured && (
-              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                <p className="font-medium">To turn it on, add these app secrets:</p>
-                <ul className="mt-2 space-y-1">
-                  {["NINJA_BASE_URL", "NINJA_CLIENT_ID", "NINJA_CLIENT_SECRET"].map((n) => (
-                    <li key={n} className="flex items-center gap-2">
-                      <code className="rounded bg-white px-1.5 py-0.5 font-mono text-xs">{n}</code>
-                      {ninja.missing.some((m) => m.startsWith(n)) ? <span className="text-xs text-amber-700">{ninja.missing.find((m) => m.startsWith(n)) === n ? "missing" : "invalid"}</span> : <span className="text-xs text-emerald-700">set</span>}
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-3 text-xs text-amber-800">
-                  NINJA_BASE_URL is your instance URL or region (<code>app.ninjarmm.com</code>, <code>us2</code>, <code>eu</code>, <code>ca</code>, <code>oc</code>).
-                  In NinjaOne: Administration → Apps → API → Client App IDs → Add. Platform &quot;API Services (machine-to-machine)&quot;, scopes
-                  <strong> Monitoring</strong> and <strong>Management</strong>, grant type <strong>Client Credentials</strong>. Then Administration → Devices →
-                  Global Custom Fields → add a Text field named <code>{ninjaField}</code> with API permission <strong>Read/Write</strong>.
-                </p>
-              </div>
-            )}
+            <CredentialStatus
+              names={["NINJA_BASE_URL", "NINJA_CLIENT_ID", "NINJA_CLIENT_SECRET"]}
+              missing={ninja.missing}
+            />
+            <p className="mt-3 text-xs text-slate-500">
+              NINJA_BASE_URL is your instance URL or region (<code>app.ninjarmm.com</code>, <code>us2</code>, <code>eu</code>, <code>ca</code>, <code>oc</code>).
+              In NinjaOne: Administration → Apps → API → Client App IDs → Add. Platform &quot;API Services (machine-to-machine)&quot;, scopes
+              <strong> Monitoring</strong> and <strong>Management</strong>, grant type <strong>Client Credentials</strong>. Then Administration → Devices →
+              Global Custom Fields → add a Text field named <code>{ninjaField}</code> with API permission <strong>Read/Write</strong>.
+              Enter the values in App Secrets, not in this form and not in chat.
+            </p>
 
-            <div className="mt-4"><IntegrationActions kind="ninja" configured={ninja.configured} canEdit={isAdmin} /></div>
+            <div className="mt-4"><IntegrationActions kind="ninja" configured={ninja.configured} readOnly={modes.ninjaMode === "read_only"} canEdit={isAdmin} /></div>
 
             {ninjaRuns.length > 0 && (
               <div className="mt-5">
@@ -182,6 +184,19 @@ export default async function SettingsPage() {
                 </ul>
               </div>
             )}
+          </Card>
+
+          <Card title="Integration modes">
+            <IntegrationModeForm
+              haloMode={modes.haloMode}
+              ninjaMode={modes.ninjaMode}
+              ninjaWriteEnabled={modes.ninjaWriteEnabled}
+              canEdit={isAdmin}
+            />
+          </Card>
+
+          <Card title="Company mappings">
+            <CompanyMappingsForm customers={mappingCustomers} mappings={mappings} canEdit={isAdmin} />
           </Card>
 
           <Card title="Users & roles" padded={false}>

@@ -58,14 +58,15 @@ test("Halo checks exact tag, serial, and key fields, never a substring or an unr
     assert.equal(url.searchParams.get("search"), "ab/42");
     assert.equal(url.searchParams.get("includeassetfields"), "true");
     return Response.json({ assets: [
-      { id: 1, inventory_number: " AB/42 " },
-      { id: 2, inventory_number: "ab/420" },
-      { id: 3, key_field2: "ab/42" },
-      { id: 4, fields: [{ name: "Serial Number", value: "AB/42" }] },
-      { id: 5, fields: [{ name: "Notes", value: "ab/42" }] },
+      { id: 1, inventory_number: " AB/42 ", client_id: 10 },
+      { id: 2, inventory_number: "ab/420", client_id: 10 },
+      { id: 3, key_field2: "ab/42", client_id: 10 },
+      { id: 4, fields: [{ name: "Serial Number", value: "AB/42" }], client_id: 10 },
+      { id: 5, fields: [{ name: "Notes", value: "ab/42" }], client_id: 10 },
+      { id: 6, inventory_number: "ab/42", client_id: 99 },
     ] });
   });
-  const { matches } = await lookupHaloAsset("ab/42");
+  const { matches } = await lookupHaloAsset("ab/42", new Map([[10, 1]]));
   assert.deepEqual(matches.map((m) => m.id), [1, 3, 4]);
 });
 
@@ -79,8 +80,8 @@ test("NinjaOne combines exact serial and configured tag results by device, with 
     assert.equal(init.method ?? "GET", "GET");
     if (url.pathname === "/v2/queries/computer-systems") {
       return Response.json({ results: [
-        { deviceId: 2, name: "PC2", serialNumber: "Other", biosSerialNumber: "ABC" },
-        { deviceId: 3, serialNumber: "ABC123" },
+        { deviceId: 2, name: "PC2", serialNumber: "Other", biosSerialNumber: "ABC", organizationId: 7 },
+        { deviceId: 3, serialNumber: "ABC123", organizationId: 7 },
       ] });
     }
     assert.equal(url.pathname, "/v2/queries/custom-fields");
@@ -88,17 +89,18 @@ test("NinjaOne combines exact serial and configured tag results by device, with 
     assert.equal(url.searchParams.get("showSecureValues"), "false");
     if (failTags) return new Response(null, { status: 403 });
     return Response.json({ results: [
-      { deviceId: 1, fields: { shopTag: "abc", private: "unrelated" } },
-      { deviceId: 2, fields: { shopTag: "ABC" } },
-      { deviceId: 4, fields: { assetTag: "ABC" } },
+      { deviceId: 1, organizationId: 7, fields: { shopTag: "abc", private: "unrelated" } },
+      { deviceId: 2, organizationId: 7, fields: { shopTag: "ABC" } },
+      { deviceId: 4, organizationId: 99, fields: { assetTag: "ABC" } },
     ] });
   });
-  const result = await lookupNinjaDevice("abc", "shopTag");
+  const scope = new Map([[7, 1]]);
+  const result = await lookupNinjaDevice("abc", "shopTag", scope);
   assert.deepEqual(result.matches.map((m) => m.id).sort(), [1, 2]);
   assert.equal(result.matches.find((m) => m.id === 2)?.serial, "ABC");
   assert.ok(!JSON.stringify(result).includes("unrelated"));
   failTags = true;
-  const partial = await lookupNinjaDevice("abc", "shopTag");
+  const partial = await lookupNinjaDevice("abc", "shopTag", scope);
   assert.deepEqual(partial.matches.map((m) => m.id), [2]);
   assert.match(partial.warning ?? "", /tag field/);
 });

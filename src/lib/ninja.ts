@@ -1,5 +1,8 @@
 import "server-only";
 import { one, sql } from "./db";
+import { getIntegrationSettings, IntegrationError, requireNinjaRead, requireNinjaWrite } from "./integrations";
+import { customerIsMapped, MappingError, mappedCustomerId } from "./mapping-rules";
+import { requireProviderScope } from "./mappings";
 import { nextAssetTag } from "./queries";
 import { matchesCode, type AssetResults } from "./scan";
 
@@ -165,8 +168,9 @@ type SystemRow = NonNullable<NinjaDevice["system"]> & {
   deviceId: number;
   name?: string;
   assetSerialNumber?: string;
+  organizationId?: number;
 };
-type TagRow = { deviceId: number; fields: Record<string, unknown> };
+type TagRow = { deviceId: number; organizationId?: number; fields: Record<string, unknown> };
 
 // NinjaOne's text search doesn't guarantee matches on BIOS serials or custom fields.
 // Bound each on-demand report and report any omissions rather than returning a false negative.
@@ -187,8 +191,10 @@ async function scanReport<T>(config: NinjaConfig, report: string, field?: string
   };
 }
 
-export async function lookupNinjaDevice(code: string, field: string): Promise<AssetResults> {
+export async function lookupNinjaDevice(code: string, field: string, scope?: Map<number, number>): Promise<AssetResults> {
+  if (!scope) await requireNinjaRead();
   const config = requireConfig();
+  scope ??= await requireProviderScope("ninja");
   if (!FIELD_NAME_PATTERN.test(field)) throw new NinjaError("Invalid tag field");
   await getToken(config);
   const [systems, tags] = await Promise.allSettled([
@@ -201,14 +207,19 @@ export async function lookupNinjaDevice(code: string, field: string): Promise<As
   const matches: AssetResults["matches"] = [];
   const byId = new Map<number, SystemRow>();
   const byTag = new Map<number, string>();
+  const byOrg = new Map<number, number>();
   if (systems.status === "fulfilled") {
-    for (const system of systems.value.rows) byId.set(system.deviceId, system);
+    for (const system of systems.value.rows) {
+      byId.set(system.deviceId, system);
+      if (system.organizationId) byOrg.set(system.deviceId, system.organizationId);
+    }
     if (systems.value.truncated) warnings.push("Serial search limited to the first report page.");
   } else warnings.push("Could not check serial numbers.");
   if (tags.status === "fulfilled") {
     for (const row of tags.value.rows) {
       const tag = row.fields?.[field];
       if (typeof tag === "string") byTag.set(row.deviceId, tag);
+      if (row.organizationId) byOrg.set(row.deviceId, row.organizationId);
     }
     if (tags.value.truncated) warnings.push("Tag search limited to the first report page.");
   } else warnings.push("Could not check the asset tag field.");
@@ -221,6 +232,7 @@ export async function lookupNinjaDevice(code: string, field: string): Promise<As
       .map(cleanSerial).filter(Boolean);
     const serial = serials.find((value) => matchesCode(code, value));
     if (!serial && !matchesCode(code, tag)) continue;
+    if (!mappedCustomerId(scope, byOrg.get(id))) continue;
     if (matches.length === 10) {
       warnings.push("Showing the first 10 matches.");
       break;
@@ -234,6 +246,7 @@ export async function lookupNinjaDevice(code: string, field: string): Promise<As
 }
 
 export async function testNinjaConnection(): Promise<{ ok: true; organizationCount: number }> {
+  await requireNinjaRead();
   const config = requireConfig();
   const res = await ninjaFetch(config, "organizations?pageSize=1000");
   if (!res.ok) throw new NinjaError(`NinjaOne GET /v2/organizations failed with HTTP ${res.status}`);
@@ -262,13 +275,18 @@ async function writeTag(config: NinjaConfig, field: string, deviceId: number, ni
 }
 
 export async function pushAssetTag(deviceId: number): Promise<{ ok: true; field: string }> {
+  await requireNinjaWrite();
   const config = requireConfig();
-  const device = await one<{ asset_tag: string; ninja_device_id: number | null }>(
-    "select asset_tag, ninja_device_id from devices where id = $1",
+  const scope = await requireProviderScope("ninja");
+  const device = await one<{ asset_tag: string; ninja_device_id: number | null; customer_id: number | null }>(
+    "select asset_tag, ninja_device_id, customer_id from devices where id = $1",
     [deviceId],
   );
   if (!device) throw new NinjaError("Device not found");
   if (!device.ninja_device_id) throw new NinjaError("This device isn't linked to a NinjaOne device yet");
+  if (!customerIsMapped(scope, device.customer_id)) {
+    throw new NinjaError("This device's customer is not mapped to NinjaOne.");
+  }
   const field = await assetTagField();
   const error = await writeTag(config, field, deviceId, device.ninja_device_id, device.asset_tag);
   if (error) throw new NinjaError(error);
@@ -294,7 +312,10 @@ export type NinjaSyncResult = {
  * so a record already linked to a Halo asset picks up its NinjaOne link instead of being duplicated.
  */
 export async function syncFromNinja(triggeredBy: string): Promise<NinjaSyncResult> {
+  await requireNinjaRead();
   const config = requireConfig();
+  const scope = await requireProviderScope("ninja");
+  const { ninjaWriteEnabled } = await getIntegrationSettings();
   const running = await one(
     "select id from ninja_sync_runs where status = 'running' and started_at > now() - interval '10 minutes'",
   );
@@ -303,39 +324,26 @@ export async function syncFromNinja(triggeredBy: string): Promise<NinjaSyncResul
   const r: NinjaSyncResult = { orgsCreated: 0, orgsUpdated: 0, devicesCreated: 0, devicesUpdated: 0, tagsWritten: 0, tagErrors: 0 };
   try {
     const orgs = await listAll<NinjaOrg>(config, "organizations");
+    const seenOrgs = new Set(orgs.map((o) => o.id).filter(Boolean));
+    for (const remoteId of scope.keys()) {
+      if (!seenOrgs.has(remoteId)) throw new NinjaError(`Mapped NinjaOne organization #${remoteId} was not found.`);
+    }
     for (const o of orgs) {
-      if (!o.id || !o.name) continue;
-      const linked = await one(
-        "update customers set ninja_synced_at = now(), updated_at = now() where ninja_org_id = $1 returning id",
-        [o.id],
-      );
-      if (linked) {
-        r.orgsUpdated++;
-        continue;
-      }
-      const matched = await one(
-        `update customers set ninja_org_id = $1, ninja_synced_at = now(), updated_at = now()
-         where id = (select id from customers where ninja_org_id is null and lower(name) = lower($2) limit 1) returning id`,
-        [o.id, o.name],
-      );
-      if (matched) {
-        r.orgsUpdated++;
-        continue;
-      }
-      await sql("insert into customers (name, notes, ninja_org_id, ninja_synced_at) values ($1, $2, $3, now())", [
-        o.name,
-        o.description ?? "",
+      const customerId = mappedCustomerId(scope, o.id);
+      if (!customerId) continue;
+      await sql("update customers set ninja_org_id = $2, ninja_synced_at = now(), updated_at = now() where id = $1", [
+        customerId,
         o.id,
       ]);
-      r.orgsCreated++;
+      r.orgsUpdated++;
     }
 
     const devices = await listAll<NinjaDevice>(config, "devices-detailed");
     for (const d of devices) {
       if (!d.id) continue;
-      const customer = d.organizationId
-        ? await one<{ id: number }>("select id from customers where ninja_org_id = $1", [d.organizationId])
-        : null;
+      const customerId = mappedCustomerId(scope, d.organizationId);
+      if (!customerId) continue;
+      const customer = { id: customerId };
       const serial = cleanSerial(d.system?.serialNumber || d.system?.biosSerialNumber);
       const hostname = (d.systemName || d.dnsName || d.displayName || "").trim();
       const lastContact = d.lastContact ? new Date(d.lastContact * 1000).toISOString() : null;
@@ -350,15 +358,19 @@ export async function syncFromNinja(triggeredBy: string): Promise<NinjaSyncResul
          ninja_last_contact = $8::timestamptz, ninja_offline = $9, ninja_synced_at = now(), updated_at = now()`;
 
       let id =
-        (await one<{ id: number }>(`update devices set ${setLink} where ninja_device_id = $1 returning id`, fill))?.id ?? null;
+        (await one<{ id: number }>(
+          `update devices set ${setLink} where ninja_device_id = $1 and (customer_id is null or customer_id = $2) returning id`,
+          fill,
+        ))?.id ?? null;
       if (id) {
         r.devicesUpdated++;
       } else {
         const match =
           (serial &&
             (await one<{ id: number }>(
-              "select id from devices where ninja_device_id is null and lower(serial_number) = lower($1) order by id limit 1",
-              [serial],
+              `select id from devices where ninja_device_id is null and lower(serial_number) = lower($1)
+                 and (customer_id is null or customer_id = $2) order by id limit 1`,
+              [serial, customer.id],
             ))) ||
           (hostname &&
             (await one<{ id: number }>(
@@ -386,21 +398,27 @@ export async function syncFromNinja(triggeredBy: string): Promise<NinjaSyncResul
       }
     }
 
-    const field = await assetTagField();
-    const pending = await sql<{ id: number; asset_tag: string; ninja_device_id: number }>(
-      `select id, asset_tag, ninja_device_id from devices
-       where ninja_device_id is not null and ninja_tag_written is distinct from asset_tag order by id limit ${MAX_TAG_WRITES_PER_SYNC}`,
-    );
     let firstError: string | null = null;
-    for (const p of pending) {
-      const error = await writeTag(config, field, p.id, p.ninja_device_id, p.asset_tag);
-      if (error) {
-        r.tagErrors++;
-        firstError ??= error;
-        // A missing field or scope fails every write the same way; stop after a few.
-        if (r.tagErrors >= 5 && r.tagsWritten === 0) break;
-      } else {
-        r.tagsWritten++;
+    if (ninjaWriteEnabled) {
+      const field = await assetTagField();
+      const mappedCustomers = [...scope.values()];
+      const pending = await sql<{ id: number; asset_tag: string; ninja_device_id: number }>(
+        `select id, asset_tag, ninja_device_id from devices
+         where ninja_device_id is not null and ninja_tag_written is distinct from asset_tag
+           and customer_id = any($1::int[])
+         order by id limit ${MAX_TAG_WRITES_PER_SYNC}`,
+        [mappedCustomers],
+      );
+      for (const p of pending) {
+        const error = await writeTag(config, field, p.id, p.ninja_device_id, p.asset_tag);
+        if (error) {
+          r.tagErrors++;
+          firstError ??= error;
+          // A missing field or scope fails every write the same way; stop after a few.
+          if (r.tagErrors >= 5 && r.tagsWritten === 0) break;
+        } else {
+          r.tagsWritten++;
+        }
       }
     }
 
@@ -409,13 +427,19 @@ export async function syncFromNinja(triggeredBy: string): Promise<NinjaSyncResul
          devices_updated = $6, tags_written = $7, tag_errors = $8, message = $9 where id = $1`,
       [run!.id, r.tagErrors ? "partial" : "success", r.orgsCreated, r.orgsUpdated, r.devicesCreated, r.devicesUpdated,
         r.tagsWritten, r.tagErrors,
-        `${orgs.length} organizations, ${devices.length} devices read${firstError ? `. Tag write-back: ${firstError}` : ""}`],
+        `${scope.size} mapped NinjaOne companies; ${orgs.length} organizations, ${devices.length} devices read${
+          ninjaWriteEnabled ? "" : "; tag write-back skipped (writes not opted in)"
+        }${firstError ? `. Tag write-back: ${firstError}` : ""}`],
     );
     return r;
   } catch (error) {
-    const message = error instanceof NinjaError ? error.message : "Unexpected error during NinjaOne sync";
+    const message =
+      error instanceof NinjaError || error instanceof MappingError || error instanceof IntegrationError
+        ? error.message
+        : "Unexpected error during NinjaOne sync";
     await sql("update ninja_sync_runs set status = 'error', finished_at = now(), message = $2 where id = $1", [run!.id, message]);
-    throw error instanceof NinjaError ? error : new NinjaError(message);
+    if (error instanceof NinjaError || error instanceof MappingError || error instanceof IntegrationError) throw error;
+    throw new NinjaError(message);
   }
 }
 

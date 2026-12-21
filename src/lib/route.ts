@@ -1,6 +1,8 @@
 import "server-only";
 import { authorize, errorResponse, json, type Role, type Viewer } from "./auth";
 import { HaloError } from "./halo";
+import { IntegrationError } from "./integrations";
+import { MappingError } from "./mapping-rules";
 import { NinjaError } from "./ninja";
 import { ValidationError } from "./validate";
 
@@ -35,6 +37,7 @@ export function route(min: Role, handler: Handler) {
     } catch (error) {
       if (error instanceof ValidationError) return errorResponse(400, error.message);
       if (error instanceof HaloError || error instanceof NinjaError) return errorResponse(502, error.message);
+      if (error instanceof MappingError || error instanceof IntegrationError) return errorResponse(409, error.message);
       const code = (error as { code?: string }).code;
       if (code === "23505") return errorResponse(409, uniqueMessage(error as { detail?: string; constraint?: string }));
       if (code === "23503") return errorResponse(409, "That record is still in use");
@@ -54,6 +57,8 @@ function uniqueMessage(error: { constraint?: string; detail?: string }): string 
   if (c.includes("ninja_device_id")) return "Another device is already linked to that NinjaOne device";
   if (c.includes("ninja_org_id")) return "Another customer is already linked to that NinjaOne organization";
   if (c.includes("replaced_by_id")) return "That device already replaces another device";
+  if (c.includes("company_mappings_remote_id")) return "That company ID is already mapped to another customer";
+  if (c.includes("company_mappings_remote_name")) return "That company name is already mapped to another customer";
   if (c.includes("name")) return "That name is already taken";
   return "That value is already in use";
 }

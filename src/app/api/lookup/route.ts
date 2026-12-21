@@ -1,6 +1,9 @@
 import { errorResponse } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { haloStatus, lookupHaloAsset } from "@/lib/halo";
+import { requireHaloRead, requireNinjaRead } from "@/lib/integrations";
+import { MappingError } from "@/lib/mapping-rules";
+import { requireProviderScope } from "@/lib/mappings";
 import { assetTagField, lookupNinjaDevice, ninjaStatus } from "@/lib/ninja";
 import { CatalogError, lookupProduct } from "@/lib/product";
 import { route } from "@/lib/route";
@@ -48,11 +51,22 @@ export const POST = route("staff", async ({ body }) => {
   }
   const halo = source === "halo";
   const provider = halo ? "HaloPSA" : "NinjaOne";
+  try {
+    await (halo ? requireHaloRead() : requireNinjaRead());
+  } catch (error) {
+    return errorResponse(409, (error as Error).message);
+  }
   if (!(halo ? haloStatus() : ninjaStatus()).configured) {
     return errorResponse(409, `${provider} is not configured.`);
   }
-  const results = await (halo ? lookupHaloAsset(code) : lookupNinjaDevice(code, await assetTagField())).catch(() => null);
-  if (!results) return errorResponse(502, `Could not search ${provider}. Check the connection in Settings.`);
+  let results;
+  try {
+    const scope = await requireProviderScope(halo ? "halo" : "ninja");
+    results = await (halo ? lookupHaloAsset(code, scope) : lookupNinjaDevice(code, await assetTagField(), scope));
+  } catch (error) {
+    if (error instanceof MappingError) return errorResponse(409, error.message);
+    return errorResponse(502, `Could not search ${provider}. Check the connection in Settings.`);
+  }
   if (results.matches.length) {
     const column = halo ? "halo_asset_id" : "ninja_device_id";
     const links = await sql<{ id: number; remote_id: number }>(

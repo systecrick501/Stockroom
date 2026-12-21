@@ -11,8 +11,6 @@ type Customer = {
   email: string;
   phone: string;
   notes: string;
-  halo_client_id: number | null;
-  ninja_org_id: number | null;
 };
 
 export function CustomerForm({ customer, onSaved }: { customer?: Customer; onSaved?: () => void }) {
@@ -59,14 +57,6 @@ export function CustomerForm({ customer, onSaved }: { customer?: Customer; onSav
         <div>
           <label className="field-label" htmlFor="c-phone">Phone</label>
           <input id="c-phone" name="phone" className="input" defaultValue={customer?.phone} />
-        </div>
-        <div>
-          <label className="field-label" htmlFor="c-halo">Halo client ID</label>
-          <input id="c-halo" name="halo_client_id" type="number" min={1} className="input" defaultValue={customer?.halo_client_id ?? ""} placeholder="Set by Halo sync, or enter to link" />
-        </div>
-        <div>
-          <label className="field-label" htmlFor="c-ninja">NinjaOne organization ID</label>
-          <input id="c-ninja" name="ninja_org_id" type="number" min={1} className="input" defaultValue={customer?.ninja_org_id ?? ""} placeholder="Set by NinjaOne sync, or enter to link" />
         </div>
         <div className="sm:col-span-2">
           <label className="field-label" htmlFor="c-notes">Notes</label>
