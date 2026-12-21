@@ -10,6 +10,7 @@ const SAME_CODE_MS = 1500;
 
 type Customer = { id: number; name: string };
 type Device = { id: number; asset_tag: string; label: string; customer_id: number | null };
+type LoanerDevice = { id: number; asset_tag: string; label: string };
 type CatalogItem = { id: number; sku: string; name: string; barcode: string | null; quantity: number };
 type PendingLine = { item_id: number; sku: string; name: string; quantity: number; on_hand: number };
 type LookupItem = { id: number; sku: string; name: string; quantity: number };
@@ -17,16 +18,26 @@ type LookupItem = { id: number; sku: string; name: string; quantity: number };
 export function CheckoutForm({
   customers,
   devices,
+  loanerDevices,
   items,
+  initialKind = "onsite",
+  initialCustomerId = "",
+  initialLoanerId = "",
 }: {
   customers: Customer[];
   devices: Device[];
+  loanerDevices: LoanerDevice[];
   items: CatalogItem[];
+  initialKind?: "onsite" | "other" | "loan";
+  initialCustomerId?: string;
+  initialLoanerId?: string;
 }) {
   const router = useRouter();
-  const [kind, setKind] = useState<"onsite" | "other">("onsite");
-  const [customerId, setCustomerId] = useState("");
+  const [kind, setKind] = useState<"onsite" | "other" | "loan">(initialKind);
+  const [customerId, setCustomerId] = useState(initialCustomerId);
   const [deviceId, setDeviceId] = useState("");
+  const [loanerDeviceId, setLoanerDeviceId] = useState(initialLoanerId);
+  const [dueDate, setDueDate] = useState("");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
   const [query, setQuery] = useState("");
@@ -164,6 +175,8 @@ export function CheckoutForm({
         reference,
         customer_id: customerId || null,
         device_id: deviceId || null,
+        loaner_device_id: kind === "loan" ? loanerDeviceId || null : null,
+        due_date: kind === "loan" ? dueDate || "" : "",
         lines: lines.map((line) => ({ item_id: line.item_id, quantity: line.quantity })),
       });
       router.push(`/checkout/${result.id}`);
@@ -180,42 +193,76 @@ export function CheckoutForm({
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="min-w-0 space-y-4">
         <div className="card space-y-4 p-5">
-          <h2 className="text-sm font-semibold text-slate-800">Job details</h2>
+          <h2 className="text-sm font-semibold text-slate-800">{kind === "loan" ? "Loan details" : "Job details"}</h2>
           <div>
             <label className="field-label" htmlFor="checkout-kind">Checkout type</label>
             <select
               id="checkout-kind"
               className="input"
               value={kind}
-              onChange={(e) => setKind(e.target.value as "onsite" | "other")}
+              onChange={(e) => setKind(e.target.value as "onsite" | "other" | "loan")}
             >
               <option value="onsite">Onsite job</option>
+              <option value="loan">Customer loan (spare device / adapters)</option>
               <option value="other">Other checkout</option>
             </select>
           </div>
-          {kind === "onsite" ? (
+          {kind === "onsite" || kind === "loan" ? (
             <>
               <div>
-                <label className="field-label" htmlFor="checkout-customer">Customer (optional)</label>
+                <label className="field-label" htmlFor="checkout-customer">
+                  {kind === "loan" ? "Customer" : "Customer (optional)"}
+                </label>
                 <select
                   id="checkout-customer"
                   className="input"
                   value={customerId}
+                  required={kind === "loan"}
                   onChange={(e) => {
                     setCustomerId(e.target.value);
                     setDeviceId("");
                   }}
                 >
-                  <option value="">No customer</option>
+                  <option value="">{kind === "loan" ? "Select a customer…" : "No customer"}</option>
                   {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
+              {kind === "loan" && (
+                <>
+                  <div>
+                    <label className="field-label" htmlFor="checkout-loaner">Loaner device (optional, In stock)</label>
+                    <select
+                      id="checkout-loaner"
+                      className="input"
+                      value={loanerDeviceId}
+                      onChange={(e) => setLoanerDeviceId(e.target.value)}
+                    >
+                      <option value="">No loaner device (accessories only)</option>
+                      {loanerDevices.map((d) => (
+                        <option key={d.id} value={d.id}>{d.asset_tag}{d.label ? ` · ${d.label}` : ""}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="checkout-due">Expected return date (optional)</label>
+                    <input
+                      id="checkout-due"
+                      type="date"
+                      className="input"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
               <div>
                 <label className="field-label" htmlFor="checkout-reference">Ticket or PO (optional)</label>
                 <input id="checkout-reference" className="input" value={reference} onChange={(e) => setReference(e.target.value)} />
               </div>
               <div>
-                <label className="field-label" htmlFor="checkout-device">Device (optional)</label>
+                <label className="field-label" htmlFor="checkout-device">
+                  {kind === "loan" ? "Customer device being covered (optional)" : "Device (optional)"}
+                </label>
                 <select id="checkout-device" className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
                   <option value="">No device</option>
                   {visibleDevices.map((d) => (
@@ -223,6 +270,18 @@ export function CheckoutForm({
                   ))}
                 </select>
               </div>
+              {kind === "loan" && (
+                <div>
+                  <label className="field-label" htmlFor="checkout-loan-reason">Note (optional)</label>
+                  <input
+                    id="checkout-loan-reason"
+                    className="input"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="Warranty replacement loaner, temporary workstation…"
+                  />
+                </div>
+              )}
             </>
           ) : (
             <div>
@@ -433,10 +492,19 @@ export function CheckoutForm({
             <button
               type="button"
               className="btn-primary w-full justify-center"
-              disabled={saving || lines.length === 0 || (kind === "other" && reason.trim() === "")}
+              disabled={
+                saving ||
+                (lines.length === 0 && !(kind === "loan" && loanerDeviceId !== "")) ||
+                (kind === "other" && reason.trim() === "") ||
+                (kind === "loan" && customerId === "")
+              }
               onClick={() => void processCheckout()}
             >
-              {saving ? "Processing…" : `Process checkout${totalUnits > 0 ? ` (${totalUnits} unit${totalUnits === 1 ? "" : "s"})` : ""}`}
+              {saving
+                ? "Processing…"
+                : kind === "loan"
+                  ? `Start loan${totalUnits > 0 ? ` (+${totalUnits} item${totalUnits === 1 ? "" : "s"})` : ""}`
+                  : `Process checkout${totalUnits > 0 ? ` (${totalUnits} unit${totalUnits === 1 ? "" : "s"})` : ""}`}
             </button>
           </div>
         </div>

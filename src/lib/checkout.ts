@@ -36,6 +36,11 @@ export type CheckoutSessionRow = {
   customer_name: string | null;
   device_id: number | null;
   asset_tag: string | null;
+  loaner_device_id: number | null;
+  loaner_asset_tag: string | null;
+  loaner_label: string | null;
+  due_date: string | null;
+  loaner_returned: boolean;
   checked_out_by_name: string;
   checked_out_at: string;
   checked_in_by_name: string;
@@ -48,7 +53,11 @@ export type CheckoutSessionRow = {
 
 const SESSION_SELECT = `
   select s.id, s.kind, s.status, s.reason, s.reference, s.customer_id, c.name as customer_name,
-         s.device_id, d.asset_tag, s.checked_out_by_name, s.checked_out_at::text,
+         s.device_id, d.asset_tag,
+         s.loaner_device_id, ld.asset_tag as loaner_asset_tag,
+         nullif(trim(coalesce(ld.make, '') || ' ' || coalesce(ld.model, '')), '') as loaner_label,
+         s.due_date::text, s.loaner_returned,
+         s.checked_out_by_name, s.checked_out_at::text,
          s.checked_in_by_name, s.checked_in_at::text,
          count(l.id)::int as item_count,
          coalesce(sum(l.quantity_out), 0)::int as quantity_out,
@@ -57,20 +66,34 @@ const SESSION_SELECT = `
   from checkout_sessions s
   left join customers c on c.id = s.customer_id
   left join devices d on d.id = s.device_id
+  left join devices ld on ld.id = s.loaner_device_id
   left join checkout_lines l on l.session_id = s.id
 `;
 
-export async function listCheckoutSessions(status?: "open" | "closed"): Promise<CheckoutSessionRow[]> {
-  const where = status ? "where s.status = $1" : "";
+export async function listCheckoutSessions(
+  status?: "open" | "closed",
+  customerId?: number,
+): Promise<CheckoutSessionRow[]> {
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (status) {
+    params.push(status);
+    clauses.push(`s.status = $${params.length}`);
+  }
+  if (customerId) {
+    params.push(customerId);
+    clauses.push(`s.customer_id = $${params.length}`);
+  }
+  const where = clauses.length > 0 ? `where ${clauses.join(" and ")}` : "";
   return sql<CheckoutSessionRow>(
-    `${SESSION_SELECT} ${where} group by s.id, c.name, d.asset_tag order by s.checked_out_at desc, s.id desc`,
-    status ? [status] : [],
+    `${SESSION_SELECT} ${where} group by s.id, c.name, d.asset_tag, ld.asset_tag, ld.make, ld.model order by s.checked_out_at desc, s.id desc`,
+    params,
   );
 }
 
 export async function getCheckoutSession(id: number): Promise<(CheckoutSessionRow & { lines: CheckoutLineRow[] }) | null> {
   const session = await one<CheckoutSessionRow>(
-    `${SESSION_SELECT} where s.id = $1 group by s.id, c.name, d.asset_tag`,
+    `${SESSION_SELECT} where s.id = $1 group by s.id, c.name, d.asset_tag, ld.asset_tag, ld.make, ld.model`,
     [id],
   );
   if (!session) return null;
@@ -180,12 +203,19 @@ async function applyMovement(
 }
 
 export async function processCheckout(body: Body, viewer: Viewer) {
-  const kind = oneOf(body, "kind", ["onsite", "other"] as const, "Checkout type");
+  const kind = oneOf(body, "kind", ["onsite", "other", "loan"] as const, "Checkout type");
   const reason = text(body, "reason", { max: 500, label: "Reason" });
   const reference = text(body, "reference", { max: 100, label: "Ticket or PO" });
   const customerId = await optionalRef("customers", integer(body, "customer_id", { min: 1 }));
   const deviceId = await optionalRef("devices", integer(body, "device_id", { min: 1 }));
+  const loanerDeviceId = kind === "loan" ? await optionalRef("devices", integer(body, "loaner_device_id", { min: 1 })) : null;
+  const rawDueDate = kind === "loan" ? text(body, "due_date", { max: 20, label: "Expected return date" }) : "";
+  if (rawDueDate && !/^\d{4}-\d{2}-\d{2}$/.test(rawDueDate)) {
+    throw new ValidationError("Expected return date must be YYYY-MM-DD.");
+  }
+  const dueDate = rawDueDate || null;
   if (kind === "other" && reason === "") throw new ValidationError("Other checkouts need a reason.");
+  if (kind === "loan" && !customerId) throw new ValidationError("Customer loans need a customer.");
   const rawLines = Array.isArray(body.lines) ? body.lines : [];
   let lines;
   try {
@@ -197,6 +227,7 @@ export async function processCheckout(body: Body, viewer: Viewer) {
           quantity: integer(row, "quantity", { required: true, min: 1, label: "Quantity" })!,
         };
       }),
+      { allowEmpty: loanerDeviceId !== null },
     );
   } catch (error) {
     throw error instanceof CheckoutError ? new ValidationError(error.message) : error;
@@ -207,11 +238,53 @@ export async function processCheckout(body: Body, viewer: Viewer) {
   const movementReason = checkoutReason(kind, reason, customerName);
 
   return transaction(async (q) => {
+    let loanerTag: string | null = null;
+    if (loanerDeviceId) {
+      const [loaner] = await q<{ id: number; asset_tag: string; status: string }>(
+        "select id, asset_tag, status from devices where id = $1 for update",
+        [loanerDeviceId],
+      );
+      if (!loaner) throw new ValidationError("Loaner device not found.");
+      if (loaner.status !== "in_stock") {
+        throw new ValidationError(`Device ${loaner.asset_tag} is not In stock (currently ${loaner.status.replace("_", " ")}).`);
+      }
+      loanerTag = loaner.asset_tag;
+    }
+
     const [session] = await q<{ id: number }>(
-      `insert into checkout_sessions (kind, reason, reference, customer_id, device_id, checked_out_by_sub, checked_out_by_name)
-       values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-      [kind, kind === "other" ? reason : movementReason, reference, customerId, deviceId, viewer.sub, viewer.name],
+      `insert into checkout_sessions
+         (kind, reason, reference, customer_id, device_id, loaner_device_id, due_date, checked_out_by_sub, checked_out_by_name)
+       values ($1, $2, $3, $4, $5, $6, $7::date, $8, $9) returning id`,
+      [
+        kind,
+        kind === "other" ? reason : movementReason,
+        reference,
+        customerId,
+        deviceId,
+        loanerDeviceId,
+        dueDate,
+        viewer.sub,
+        viewer.name,
+      ],
     );
+
+    if (loanerDeviceId) {
+      await q(
+        "update devices set status = 'loaned', customer_id = $2, updated_at = now() where id = $1",
+        [loanerDeviceId, customerId],
+      );
+      await q(
+        `insert into device_events (device_id, event_type, note, user_sub, user_name)
+         values ($1, 'status', $2, $3, $4)`,
+        [
+          loanerDeviceId,
+          `Loaned to ${customerName ?? "customer"}${dueDate ? ` (due ${dueDate})` : ""} · Checkout #${session.id}`,
+          viewer.sub,
+          viewer.name,
+        ],
+      );
+    }
+
     for (const line of lines) {
       await applyMovement(
         q, line.item_id, "out", line.quantity, movementReason, reference, customerId, deviceId, session.id, viewer,
@@ -221,12 +294,13 @@ export async function processCheckout(body: Body, viewer: Viewer) {
         [session.id, line.item_id, line.quantity],
       );
     }
-    return { id: session.id };
+    return { id: session.id, loaner_asset_tag: loanerTag };
   });
 }
 
 export async function completeCheckin(sessionId: number, body: Body, viewer: Viewer) {
   const rawLines = Array.isArray(body.lines) ? body.lines : [];
+  const returnLoaner = body.return_loaner !== false;
   const returns = new Map<number, number>();
   for (const line of rawLines) {
     const row = line as Record<string, unknown>;
@@ -237,8 +311,17 @@ export async function completeCheckin(sessionId: number, body: Body, viewer: Vie
 
   return transaction(async (q) => {
     const [session] = await q<{
-      id: number; status: string; reason: string; reference: string; customer_id: number | null; device_id: number | null;
-    }>("select id, status, reason, reference, customer_id, device_id from checkout_sessions where id = $1 for update", [sessionId]);
+      id: number;
+      status: string;
+      reason: string;
+      reference: string;
+      customer_id: number | null;
+      device_id: number | null;
+      loaner_device_id: number | null;
+    }>(
+      "select id, status, reason, reference, customer_id, device_id, loaner_device_id from checkout_sessions where id = $1 for update",
+      [sessionId],
+    );
     if (!session) throw new ValidationError("Checkout session not found");
     if (session.status !== "open") throw new ValidationError("This checkout is already closed.");
     const lines = await q<{ item_id: number; quantity_out: number }>(
@@ -274,11 +357,24 @@ export async function completeCheckin(sessionId: number, body: Body, viewer: Vie
         quantity_used: usedQuantity(line.quantity_out, quantityReturned),
       });
     }
+    const loanerReturned = Boolean(session.loaner_device_id && returnLoaner);
+    if (loanerReturned && session.loaner_device_id) {
+      await q(
+        "update devices set status = 'in_stock', customer_id = null, updated_at = now() where id = $1",
+        [session.loaner_device_id],
+      );
+      await q(
+        `insert into device_events (device_id, event_type, note, user_sub, user_name)
+         values ($1, 'status', $2, $3, $4)`,
+        [session.loaner_device_id, `Loaner returned to stock · Checkout #${sessionId}`, viewer.sub, viewer.name],
+      );
+    }
     await q(
-      `update checkout_sessions set status = 'closed', checked_in_by_sub = $2, checked_in_by_name = $3, checked_in_at = now()
+      `update checkout_sessions
+       set status = 'closed', loaner_returned = $4, checked_in_by_sub = $2, checked_in_by_name = $3, checked_in_at = now()
        where id = $1`,
-      [sessionId, viewer.sub, viewer.name],
+      [sessionId, viewer.sub, viewer.name, loanerReturned],
     );
-    return { id: sessionId, lines: summary };
+    return { id: sessionId, loaner_returned: loanerReturned, lines: summary };
   });
 }

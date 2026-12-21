@@ -5,6 +5,7 @@ import { DeleteCustomerButton } from "@/components/delete-customer-button";
 import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, DEVICE_STATUS_TONE, EmptyState, Field, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
+import { listCheckoutSessions } from "@/lib/checkout";
 import { formatDate, STATUS_LABELS } from "@/lib/format";
 import { getCustomer, listDevices, listMovements } from "@/lib/queries";
 
@@ -21,10 +22,12 @@ export default async function CustomerPage({
   if (!customer) notFound();
   const canEditCustomer = can(viewer, "manage_customers");
   const canAddDevice = can(viewer, "manage_assets");
+  const canCheckout = can(viewer, "checkout");
   const editing = (await searchParams).edit === "1" && canEditCustomer;
-  const [devices, movements] = await Promise.all([
+  const [devices, movements, openSessions] = await Promise.all([
     listDevices({ customerId: id }),
     listMovements({ customerId: id, limit: 100 }),
+    listCheckoutSessions("open", id),
   ]);
 
   return (
@@ -39,8 +42,13 @@ export default async function CustomerPage({
           </span>
         }
         actions={
-          (canAddDevice || canEditCustomer) && (
+          (canAddDevice || canEditCustomer || canCheckout) && (
             <>
+              {canCheckout && (
+                <Link href={`/checkout/new?mode=loan&customer=${customer.id}`} className="btn-primary">
+                  Loan to customer
+                </Link>
+              )}
               {canAddDevice && <Link href={`/devices/new?customer=${customer.id}`} className="btn-secondary">Add device</Link>}
               {canEditCustomer && (
                 <>
@@ -72,6 +80,46 @@ export default async function CustomerPage({
           </dl>
         )}
       </Card>
+
+      {openSessions.length > 0 && (
+        <Card title={`Open checkouts & loans (${openSessions.length})`} padded={false} className="mb-6">
+          <div className="overflow-x-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Session</th>
+                  <th>Loaner / items</th>
+                  <th>Due</th>
+                  <th>Checked out by</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {openSessions.map((s) => (
+                  <tr key={s.id}>
+                    <td>
+                      <Link href={`/checkout/${s.id}`} className="font-medium hover:text-indigo-600">
+                        {s.kind === "loan" ? `Loan #${s.id}` : `Checkout #${s.id}`}
+                      </Link>
+                      {s.kind === "loan" && <span className="ml-2"><Badge tone="indigo">Loan</Badge></span>}
+                    </td>
+                    <td className="text-slate-600">
+                      {s.loaner_asset_tag && <span className="font-mono font-medium text-slate-800">{s.loaner_asset_tag}</span>}
+                      {s.loaner_asset_tag && s.quantity_out > 0 && " + "}
+                      {s.quantity_out > 0 && `${s.quantity_out} stock unit${s.quantity_out === 1 ? "" : "s"}`}
+                    </td>
+                    <td className="text-slate-600">{s.due_date ? formatDate(s.due_date) : "—"}</td>
+                    <td className="text-slate-600">{s.checked_out_by_name}</td>
+                    <td className="text-right">
+                      <Link href={`/checkout/${s.id}`} className="btn-secondary text-xs">Check in</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       <Card title={`Devices (${devices.length})`} padded={false} className="mb-6" actions={
         devices.length > 0 && <Link href={`/labels?devices=${devices.map((d) => d.id).join(",")}`} className="text-xs font-medium text-indigo-600 hover:underline">Print all asset tags</Link>

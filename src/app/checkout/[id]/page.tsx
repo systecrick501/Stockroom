@@ -1,9 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckinForm } from "@/components/checkin-form";
 import { Badge, Card, Field, PageHeader, ReadOnlyNotice } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { getCheckoutSession } from "@/lib/checkout";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 export default async function CheckoutSessionPage({ params }: { params: Promise<{ id: string }> }) {
   const viewer = await pageViewer();
@@ -20,7 +21,8 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
         back={{ href: "/checkout", label: "Checkouts" }}
         title={
           <span className="flex flex-wrap items-center gap-3">
-            Checkout #{session.id}
+            {session.kind === "loan" ? `Loan #${session.id}` : `Checkout #${session.id}`}
+            {session.kind === "loan" && <Badge tone="indigo">Customer loan</Badge>}
             <Badge tone={open ? "amber" : "green"}>{open ? "Open" : "Closed"}</Badge>
           </span>
         }
@@ -32,7 +34,21 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
           <Field label="Checked out">{formatDateTime(session.checked_out_at)}</Field>
           <Field label="Customer">{session.customer_name}</Field>
           <Field label="Ticket or PO">{session.reference}</Field>
-          <Field label="Device">{session.asset_tag}</Field>
+          {session.loaner_device_id && (
+            <Field label="Loaner device">
+              <Link href={`/devices/${session.loaner_device_id}`} className="font-mono font-medium text-indigo-600 hover:underline">
+                {session.loaner_asset_tag}
+              </Link>
+              {session.loaner_label ? ` · ${session.loaner_label}` : ""}
+              {!open && (
+                <span className="ml-1.5 text-xs text-slate-500">
+                  ({session.loaner_returned ? "returned to stock" : "kept on customer"})
+                </span>
+              )}
+            </Field>
+          )}
+          {session.due_date && <Field label="Expected return">{formatDate(session.due_date)}</Field>}
+          <Field label={session.kind === "loan" ? "Covered device" : "Device"}>{session.asset_tag}</Field>
           <Field label="Reason">{session.reason}</Field>
           {!open && <Field label="Checked in by">{session.checked_in_by_name}</Field>}
           {!open && <Field label="Checked in">{formatDateTime(session.checked_in_at)}</Field>}
@@ -41,7 +57,15 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
 
       {open ? (
         canEdit ? (
-          <CheckinForm sessionId={session.id} lines={session.lines} />
+          <CheckinForm
+            sessionId={session.id}
+            lines={session.lines}
+            loaner={
+              session.loaner_device_id && session.loaner_asset_tag
+                ? { id: session.loaner_device_id, asset_tag: session.loaner_asset_tag, label: session.loaner_label }
+                : null
+            }
+          />
         ) : (
           <>
             <ReadOnlyNotice />
