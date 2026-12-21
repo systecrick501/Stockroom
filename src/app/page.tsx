@@ -1,19 +1,21 @@
-import { AlertTriangle, Boxes, DollarSign, Laptop, Wrench } from "lucide-react";
+import { AlertTriangle, Boxes, ClipboardCheck, DollarSign, Laptop, Wrench } from "lucide-react";
 import Link from "next/link";
 import { Badge, Card, EmptyState, PageHeader, Stat, StockBadge } from "@/components/ui";
 import { MovementBadge } from "@/components/movement-badge";
 import { can, pageViewer } from "@/lib/auth";
+import { listCheckoutSessions } from "@/lib/checkout";
 import { formatMoney, relativeTime, signed } from "@/lib/format";
 import { dashboardStats, listDevices, listMovements, lowStockItems, movementTrend } from "@/lib/queries";
 
 export default async function DashboardPage() {
   const viewer = await pageViewer();
-  const [stats, low, recent, trend, repairs] = await Promise.all([
+  const [stats, low, recent, trend, repairs, openCheckouts] = await Promise.all([
     dashboardStats(),
     lowStockItems(),
     listMovements({ limit: 8 }),
     movementTrend(14),
     listDevices({ status: "in_repair" }),
+    listCheckoutSessions("open"),
   ]);
   const peak = Math.max(1, ...trend.map((d) => Math.max(d.stock_in, d.stock_out)));
 
@@ -26,11 +28,12 @@ export default async function DashboardPage() {
           (can(viewer, "manage_items") || can(viewer, "checkout") || can(viewer, "manage_assets")) && (
             <>
               <Link href="/scan" className="btn-secondary">Scan</Link>
-              {can(viewer, "manage_items") ? (
-                <Link href="/items/new" className="btn-primary">Add item</Link>
-              ) : can(viewer, "checkout") ? (
+              {can(viewer, "manage_items") && (
+                <Link href="/items/new" className="btn-secondary">Add item</Link>
+              )}
+              {can(viewer, "checkout") && (
                 <Link href="/checkout/new" className="btn-primary">Start checkout</Link>
-              ) : null}
+              )}
             </>
           )
         }
@@ -55,6 +58,49 @@ export default async function DashboardPage() {
           href="/devices"
         />
       </div>
+
+      {openCheckouts.length > 0 && (
+        <Card
+          className="mt-6"
+          padded={false}
+          title={
+            <span className="flex items-center gap-2">
+              <ClipboardCheck className="h-4 w-4 text-amber-500" />
+              Open checkouts ({openCheckouts.length})
+            </span>
+          }
+          actions={<Link href="/checkout" className="text-xs font-medium text-indigo-600 hover:underline">View all</Link>}
+        >
+          <ul className="divide-y divide-slate-100">
+            {openCheckouts.slice(0, 5).map((session) => (
+              <li key={session.id}>
+                <Link
+                  href={`/checkout/${session.id}`}
+                  className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-slate-50"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-slate-900">Checkout #{session.id}</span>
+                      <Badge tone="amber">Open</Badge>
+                      <span className="text-xs text-slate-500">
+                        {session.kind === "other"
+                          ? session.reason
+                          : [session.customer_name, session.reference && `Ticket ${session.reference}`]
+                              .filter(Boolean)
+                              .join(" · ") || "Onsite job"}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500">
+                      {session.checked_out_by_name} · {relativeTime(session.checked_out_at)} · {session.quantity_out} units out
+                    </div>
+                  </div>
+                  <span className="text-xs font-medium text-indigo-600">Check in →</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card

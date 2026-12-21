@@ -1,29 +1,63 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import type { IScannerControls } from "@zxing/browser";
+import { Camera, CameraOff, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
-import { RapidScanner } from "./rapid-scanner";
+
+const SAME_CODE_MS = 1500;
 
 type Customer = { id: number; name: string };
 type Device = { id: number; asset_tag: string; label: string; customer_id: number | null };
+type CatalogItem = { id: number; sku: string; name: string; barcode: string | null; quantity: number };
 type PendingLine = { item_id: number; sku: string; name: string; quantity: number; on_hand: number };
 type LookupItem = { id: number; sku: string; name: string; quantity: number };
 
-export function CheckoutForm({ customers, devices }: { customers: Customer[]; devices: Device[] }) {
+export function CheckoutForm({
+  customers,
+  devices,
+  items,
+}: {
+  customers: Customer[];
+  devices: Device[];
+  items: CatalogItem[];
+}) {
   const router = useRouter();
   const [kind, setKind] = useState<"onsite" | "other">("onsite");
   const [customerId, setCustomerId] = useState("");
   const [deviceId, setDeviceId] = useState("");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
+  const [query, setQuery] = useState("");
   const [lines, setLines] = useState<PendingLine[]>([]);
   const [choices, setChoices] = useState<LookupItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const controlsRef = useRef<IScannerControls | null>(null);
+  const cameraSession = useRef(0);
+  const lastScan = useRef({ code: "", at: 0 });
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+
   const visibleDevices = devices.filter((d) => !customerId || d.customer_id === Number(customerId));
+
+  const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return items.slice(0, 8);
+    return items
+      .filter(
+        (item) =>
+          item.name.toLowerCase().includes(q) ||
+          item.sku.toLowerCase().includes(q) ||
+          (item.barcode?.toLowerCase().includes(q) ?? false),
+      )
+      .slice(0, 10);
+  }, [items, query]);
 
   const addItem = useCallback((item: LookupItem) => {
     setChoices([]);
@@ -59,6 +93,60 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
     }
   }, [addItem]);
 
+  const addCodeRef = useRef(addCode);
+  addCodeRef.current = addCode;
+
+  const stopCamera = useCallback(() => {
+    cameraSession.current++;
+    controlsRef.current?.stop();
+    controlsRef.current = null;
+    setCameraActive(false);
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    setCameraError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Camera access isn't available here (browsers require HTTPS on phones/LAN). Type a name or use a USB scanner instead.");
+      return;
+    }
+    const session = ++cameraSession.current;
+    setCameraActive(true);
+    try {
+      const { BrowserMultiFormatReader } = await import("@zxing/browser");
+      if (cameraSession.current !== session) return;
+      const reader = new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 150 });
+      const scanner = await reader.decodeFromConstraints(
+        { video: { facingMode: { ideal: "environment" } } },
+        videoRef.current!,
+        (res) => {
+          if (!res || cameraSession.current !== session) return;
+          const code = res.getText().trim();
+          if (!code) return;
+          const now = Date.now();
+          if (code === lastScan.current.code && now - lastScan.current.at < SAME_CODE_MS) return;
+          lastScan.current = { code, at: now };
+          void addCodeRef.current(code);
+          if (navigator.vibrate) navigator.vibrate(40);
+        },
+      );
+      if (cameraSession.current === session) controlsRef.current = scanner;
+      else scanner.stop();
+    } catch (err) {
+      if (cameraSession.current !== session) return;
+      const name = (err as Error).name;
+      setCameraError(
+        name === "NotAllowedError"
+          ? "Camera permission was denied. Allow camera access in your browser settings and try again."
+          : name === "NotFoundError"
+            ? "No camera was found on this device."
+            : "Couldn't start the camera.",
+      );
+      stopCamera();
+    }
+  }, [stopCamera]);
+
+  useEffect(() => stopCamera, [stopCamera]);
+
   function setQuantity(itemId: number, quantity: number) {
     setLines((current) =>
       current.map((line) => (line.item_id === itemId ? { ...line, quantity: Math.max(1, quantity) } : line)),
@@ -66,6 +154,7 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
   }
 
   async function processCheckout() {
+    stopCamera();
     setSaving(true);
     setError(null);
     try {
@@ -85,10 +174,13 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
     }
   }
 
+  const totalUnits = lines.reduce((sum, line) => sum + line.quantity, 0);
+
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
       <div className="min-w-0 space-y-4">
         <div className="card space-y-4 p-5">
+          <h2 className="text-sm font-semibold text-slate-800">Job details</h2>
           <div>
             <label className="field-label" htmlFor="checkout-kind">Checkout type</label>
             <select
@@ -146,7 +238,107 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
             </div>
           )}
         </div>
-        <RapidScanner onCode={addCode} disabled={saving} />
+
+        <div className="card overflow-hidden">
+          <div className="border-b border-slate-100 p-4">
+            <label className="field-label" htmlFor="checkout-item-search">Quick pick &amp; scan</label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  ref={searchInputRef}
+                  id="checkout-item-search"
+                  type="search"
+                  className="input pl-9"
+                  placeholder="Search by name, SKU, or scan barcode…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const trimmed = query.trim();
+                      if (!trimmed) return;
+                      if (filteredItems.length === 1) {
+                        addItem(filteredItems[0]);
+                      } else {
+                        void addCode(trimmed);
+                      }
+                      setQuery("");
+                      searchInputRef.current?.focus();
+                    }
+                  }}
+                  disabled={saving}
+                />
+              </div>
+              {cameraActive ? (
+                <button type="button" className="btn-secondary shrink-0" onClick={stopCamera}>
+                  <CameraOff className="h-4 w-4" />
+                  <span className="hidden sm:inline">Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-secondary shrink-0"
+                  onClick={() => void startCamera()}
+                  disabled={saving}
+                  title="Scan barcode with camera"
+                >
+                  <Camera className="h-4 w-4" />
+                  <span className="hidden sm:inline">Scan</span>
+                </button>
+              )}
+            </div>
+            {cameraError && (
+              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{cameraError}</p>
+            )}
+          </div>
+
+          {cameraActive && (
+            <div className="relative aspect-[16/9] border-b border-slate-100 bg-slate-900">
+              <video ref={videoRef} className="h-full w-full object-cover" muted playsInline />
+              <div className="pointer-events-none absolute inset-0 grid place-items-center">
+                <div className="h-1/2 w-3/4 rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.35)]" />
+              </div>
+            </div>
+          )}
+
+          {filteredItems.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-slate-500">
+              {items.length === 0 ? "No in-stock items available." : `No in-stock items match "${query.trim()}". Press Enter to look up a barcode.`}
+            </p>
+          ) : (
+            <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
+              {filteredItems.map((item) => {
+                const pending = lines.find((line) => line.item_id === item.id);
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50 disabled:opacity-50"
+                      disabled={saving}
+                      onClick={() => addItem(item)}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-slate-900">{item.name}</span>
+                        <span className="font-mono text-xs text-slate-500">
+                          {item.sku} · {item.quantity} on hand
+                        </span>
+                      </span>
+                      {pending && (
+                        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                          {pending.quantity} in list
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700">
+                        <Plus className="h-3.5 w-3.5" /> Add
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </div>
 
       <div className="min-w-0 space-y-4">
@@ -179,15 +371,17 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
         )}
         <div className="card overflow-hidden">
           <div className="border-b border-slate-100 px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-slate-800">Pending items</h2>
-            <p className="text-xs text-slate-500">Search again or re-scan to add another. Nothing leaves stock until you process checkout.</p>
+            <h2 className="text-sm font-semibold text-slate-800">
+              Pending items{totalUnits > 0 ? ` (${totalUnits})` : ""}
+            </h2>
+            <p className="text-xs text-slate-500">Tap an item on the left or scan a barcode. Nothing leaves stock until you process checkout.</p>
           </div>
           {lines.length === 0 ? (
-            <p className="px-5 py-10 text-center text-sm text-slate-500">Search by name, or scan a barcode, to build this checkout.</p>
+            <p className="px-5 py-10 text-center text-sm text-slate-500">Pick an item or scan a barcode to build this checkout.</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {lines.map((line) => (
-                <li key={line.item_id} className="flex items-center gap-3 px-5 py-3">
+                <li key={line.item_id} className="flex items-center gap-2 px-4 py-3 sm:gap-3 sm:px-5">
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-slate-900">{line.name}</div>
                     <div className="font-mono text-xs text-slate-500">{line.sku} · {line.on_hand} on hand</div>
@@ -195,17 +389,37 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
                       <div className="text-xs text-rose-600">More than on hand — checkout will be refused.</div>
                     )}
                   </div>
-                  <input
-                    type="number"
-                    min={1}
-                    className="input w-20"
-                    aria-label={`Quantity for ${line.name}`}
-                    value={line.quantity}
-                    onChange={(e) => setQuantity(line.item_id, Number(e.target.value) || 1)}
-                  />
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      className="btn-secondary px-2 py-1.5"
+                      aria-label={`Decrease quantity for ${line.name}`}
+                      disabled={saving || line.quantity <= 1}
+                      onClick={() => setQuantity(line.item_id, line.quantity - 1)}
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input w-16 text-center tabular-nums"
+                      aria-label={`Quantity for ${line.name}`}
+                      value={line.quantity}
+                      onChange={(e) => setQuantity(line.item_id, Number(e.target.value) || 1)}
+                    />
+                    <button
+                      type="button"
+                      className="btn-secondary px-2 py-1.5"
+                      aria-label={`Increase quantity for ${line.name}`}
+                      disabled={saving}
+                      onClick={() => setQuantity(line.item_id, line.quantity + 1)}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    className="btn-ghost px-2"
+                    className="btn-ghost px-2 text-slate-400 hover:text-rose-600"
                     aria-label={`Remove ${line.name}`}
                     onClick={() => setLines((current) => current.filter((row) => row.item_id !== line.item_id))}
                   >
@@ -218,11 +432,11 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
           <div className="border-t border-slate-100 p-4">
             <button
               type="button"
-              className="btn-primary w-full"
+              className="btn-primary w-full justify-center"
               disabled={saving || lines.length === 0 || (kind === "other" && reason.trim() === "")}
               onClick={() => void processCheckout()}
             >
-              {saving ? "Processing…" : "Process checkout"}
+              {saving ? "Processing…" : `Process checkout${totalUnits > 0 ? ` (${totalUnits} unit${totalUnits === 1 ? "" : "s"})` : ""}`}
             </button>
           </div>
         </div>
