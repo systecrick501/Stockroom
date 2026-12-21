@@ -16,11 +16,22 @@ type Line = {
   quantity_returned: number;
 };
 
-export function CheckinForm({ sessionId, lines }: { sessionId: number; lines: Line[] }) {
+type LoanerInfo = { id: number; asset_tag: string; label: string | null };
+
+export function CheckinForm({
+  sessionId,
+  lines,
+  loaner,
+}: {
+  sessionId: number;
+  lines: Line[];
+  loaner?: LoanerInfo | null;
+}) {
   const router = useRouter();
   const [returned, setReturned] = useState<Record<number, number>>(
     Object.fromEntries(lines.map((line) => [line.item_id, 0])),
   );
+  const [returnLoaner, setReturnLoaner] = useState(Boolean(loaner));
   const [choices, setChoices] = useState<Line[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -89,6 +100,7 @@ export function CheckinForm({ sessionId, lines }: { sessionId: number; lines: Li
     setError(null);
     try {
       await api(`/api/checkout/${sessionId}/checkin`, "POST", {
+        return_loaner: loaner ? returnLoaner : false,
         lines: lines.map((line) => ({ item_id: line.item_id, quantity_returned: returned[line.item_id] ?? 0 })),
       });
       router.refresh();
@@ -202,10 +214,26 @@ export function CheckinForm({ sessionId, lines }: { sessionId: number; lines: Li
             })}
           </ul>
           <div className="border-t border-slate-100 p-4">
-            <div className="mb-3 flex items-center justify-between text-xs text-slate-600">
-              <span>Returning: <strong className="text-emerald-700">{totalReturned}</strong></span>
-              <span>Used: <strong className="text-amber-700">{totalUsed}</strong></span>
-            </div>
+            {loaner && (
+              <label className="mb-3 flex items-start gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2.5 text-sm text-slate-800">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600"
+                  checked={returnLoaner}
+                  onChange={(e) => setReturnLoaner(e.target.checked)}
+                />
+                <span>
+                  Return loaner device <strong className="font-mono">{loaner.asset_tag}</strong>
+                  {loaner.label ? ` (${loaner.label})` : ""} to <strong>In stock</strong>
+                </span>
+              </label>
+            )}
+            {lines.length > 0 && (
+              <div className="mb-3 flex items-center justify-between text-xs text-slate-600">
+                <span>Returning: <strong className="text-emerald-700">{totalReturned}</strong></span>
+                <span>Used: <strong className="text-amber-700">{totalUsed}</strong></span>
+              </div>
+            )}
             <button type="button" className="btn-primary w-full justify-center" disabled={saving} onClick={() => void complete()}>
               {saving ? "Saving…" : "Complete check-in"}
             </button>

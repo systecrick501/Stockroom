@@ -44,6 +44,11 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
         description={[device.device_type, device.make, device.model].filter(Boolean).join(" · ")}
         actions={
           <>
+            {device.status === "in_stock" && can(viewer, "checkout") && (
+              <Link href={`/checkout/new?mode=loan&loaner=${device.id}`} className="btn-primary">
+                Loan to customer
+              </Link>
+            )}
             <Link href={`/labels?devices=${device.id}`} className="btn-secondary">Print asset tag</Link>
             {canEdit && <Link href={`/devices/${device.id}/edit`} className="btn-secondary">Edit</Link>}
           </>
