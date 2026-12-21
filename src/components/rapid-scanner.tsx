@@ -9,9 +9,11 @@ const SAME_CODE_MS = 1500;
 export function RapidScanner({
   onCode,
   disabled = false,
+  placeholder = "Type a name, SKU, or scan a barcode…",
 }: {
   onCode: (code: string) => void | Promise<void>;
   disabled?: boolean;
+  placeholder?: string;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
@@ -93,7 +95,7 @@ export function RapidScanner({
             <div className="absolute inset-0 grid place-items-center p-6 text-center text-slate-300">
               <div>
                 <Camera className="mx-auto mb-3 h-10 w-10 text-slate-500" />
-                <p className="text-sm">Keep scanning. Each item barcode or SKU is added as you go.</p>
+                <p className="text-sm">Type an item name, or scan its barcode or SKU. Each one is added as you go.</p>
               </div>
             </div>
           )}
@@ -124,9 +126,9 @@ export function RapidScanner({
             autoFocus
             value={manual}
             onChange={(e) => setManual(e.target.value)}
-            placeholder="Type or use a USB/Bluetooth scanner…"
-            className="input pl-9 font-mono"
-            aria-label="Item barcode or SKU"
+            placeholder={placeholder}
+            className="input pl-9"
+            aria-label="Item name, barcode, or SKU"
             disabled={disabled}
           />
         </div>

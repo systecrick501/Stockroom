@@ -4,6 +4,8 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import {
   checkoutReason,
+  checkoutSearchPattern,
+  matchCheckoutQuery,
   mergeCheckoutLines,
   usedQuantity,
   validateReturnQuantity,
@@ -31,6 +33,25 @@ test("checkout lines merge rescans and reject empty or invalid quantities", () =
   );
   assert.throws(() => mergeCheckoutLines([]), /Scan at least one item/);
   assert.throws(() => mergeCheckoutLines([{ item_id: 1, quantity: 0 }]), /at least 1/);
+});
+
+test("checkout name search matches one item and lists several", () => {
+  const items = [
+    { name: "DisplayPort Cable 6ft", sku: "CAB-DP-6FT", barcode: "111" },
+    { name: "Cat6 Patch Cable 7ft", sku: "CAB-C6-7FT", barcode: null },
+    { name: "HDMI Cable", sku: "CAB-HDMI", barcode: "222" },
+  ];
+  assert.equal(checkoutSearchPattern("50%_off"), "%50\\%\\_off%");
+  assert.equal(matchCheckoutQuery("cab-dp-6ft", items).exact?.sku, "CAB-DP-6FT");
+  assert.equal(matchCheckoutQuery("111", items).exact?.name, "DisplayPort Cable 6ft");
+  assert.equal(matchCheckoutQuery("HDMI Cable", items).exact?.sku, "CAB-HDMI");
+  assert.equal(matchCheckoutQuery("hdmi", items).exact?.sku, "CAB-HDMI");
+  assert.equal(matchCheckoutQuery("cable", items).exact, null);
+  assert.deepEqual(
+    matchCheckoutQuery("cable", items).matches.map((item) => item.sku),
+    ["CAB-DP-6FT", "CAB-C6-7FT", "CAB-HDMI"],
+  );
+  assert.deepEqual(matchCheckoutQuery(" ", items).matches, []);
 });
 
 test("used quantity is the checkout remainder after returns", () => {

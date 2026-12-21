@@ -20,7 +20,7 @@ export default async function NewCheckoutPage() {
       <PageHeader
         back={{ href: "/checkout", label: "Checkouts" }}
         title="Start checkout"
-        description="Choose the job, scan every item leaving the stockroom, then process the whole batch at once."
+        description="Choose the job, find every item by name or barcode, then process the whole batch at once."
       />
       {canEdit ? <CheckoutForm customers={customers} devices={devices} /> : <ReadOnlyNotice />}
     </>

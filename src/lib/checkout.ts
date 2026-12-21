@@ -4,6 +4,7 @@ import { one, sql, transaction } from "./db";
 import {
   CheckoutError,
   checkoutReason,
+  checkoutSearchPattern,
   mergeCheckoutLines,
   usedQuantity,
   validateReturnQuantity,
@@ -95,14 +96,39 @@ export async function listCheckoutLines(sessionIds: number[]): Promise<(Checkout
   );
 }
 
+export type CheckoutLookupItem = {
+  id: number;
+  sku: string;
+  name: string;
+  quantity: number;
+  barcode: string | null;
+};
+
 export async function lookupCheckoutItem(code: string) {
   const trimmed = code.trim().slice(0, 200);
   if (!trimmed) return null;
-  return one<{ id: number; sku: string; name: string; quantity: number; barcode: string | null }>(
+  return one<CheckoutLookupItem>(
     `select id, sku, name, quantity, barcode from items
      where not archived and (lower(barcode) = any($2::text[]) or lower(sku) = lower($1))
      order by id limit 1`,
     [trimmed, barcodeVariants(trimmed.toLowerCase())],
+  );
+}
+
+/** Name, SKU, or barcode contains the typed text. Exact barcode and SKU stay on lookupCheckoutItem. */
+export async function searchCheckoutItems(query: string): Promise<CheckoutLookupItem[]> {
+  const trimmed = query.trim().slice(0, 200);
+  if (trimmed.length < 2) return [];
+  return sql<CheckoutLookupItem>(
+    `select id, sku, name, quantity, barcode from items
+     where not archived and (
+       lower(name) like $1 escape '\\'
+       or lower(sku) like $1 escape '\\'
+       or lower(coalesce(barcode, '')) like $1 escape '\\'
+     )
+     order by case when lower(name) = lower($2) then 0 when lower(sku) = lower($2) then 1 else 2 end, name
+     limit 8`,
+    [checkoutSearchPattern(trimmed), trimmed],
   );
 }
 

@@ -36,3 +36,32 @@ export function validateReturnQuantity(quantityOut: number, quantityReturned: nu
     throw new CheckoutError("Cannot return more than was checked out.");
   }
 }
+
+export type NamedItem = { name: string; sku: string; barcode?: string | null };
+
+/** LIKE pattern for a typed name, with % and _ treated as ordinary characters. */
+export function checkoutSearchPattern(query: string): string {
+  const escaped = query.trim().slice(0, 200).toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`);
+  return `%${escaped}%`;
+}
+
+/**
+ * Exact barcode or SKU wins. A typed name adds the item when only one row matches,
+ * and otherwise returns the list so the person can pick.
+ */
+export function matchCheckoutQuery<T extends NamedItem>(query: string, items: T[]): { exact: T | null; matches: T[] } {
+  const q = query.trim().toLowerCase().slice(0, 200);
+  if (!q) return { exact: null, matches: [] };
+  const codeHits = items.filter(
+    (item) => item.sku.toLowerCase() === q || (item.barcode ?? "").toLowerCase() === q,
+  );
+  if (codeHits.length === 1) return { exact: codeHits[0], matches: codeHits };
+  if (codeHits.length > 1) return { exact: null, matches: codeHits };
+  const nameHits = items.filter((item) => item.name.toLowerCase() === q);
+  if (nameHits.length === 1) return { exact: nameHits[0], matches: nameHits };
+  const matches = items.filter((item) => {
+    const barcode = (item.barcode ?? "").toLowerCase();
+    return item.name.toLowerCase().includes(q) || item.sku.toLowerCase().includes(q) || barcode.includes(q);
+  });
+  return { exact: matches.length === 1 ? matches[0] : null, matches };
+}

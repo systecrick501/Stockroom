@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { api } from "./api";
+import { matchCheckoutQuery } from "@/lib/checkout-rules";
 import { RapidScanner } from "./rapid-scanner";
 
 type Line = {
@@ -19,44 +20,51 @@ export function CheckinForm({ sessionId, lines }: { sessionId: number; lines: Li
   const [returned, setReturned] = useState<Record<number, number>>(
     Object.fromEntries(lines.map((line) => [line.item_id, 0])),
   );
+  const [choices, setChoices] = useState<Line[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const byCode = useMemo(() => {
-    const map = new Map<string, Line>();
-    for (const line of lines) {
-      map.set(line.sku.toLowerCase(), line);
-      if (line.barcode) map.set(line.barcode.toLowerCase(), line);
-    }
-    return map;
-  }, [lines]);
+
+  const bump = useCallback((line: Line) => {
+    setChoices([]);
+    setError(null);
+    setReturned((current) => {
+      const next = Math.min(line.quantity_out, (current[line.item_id] ?? 0) + 1);
+      return { ...current, [line.item_id]: next };
+    });
+    setStatus(`Returning ${line.name}`);
+  }, []);
 
   const addCode = useCallback(async (code: string) => {
     setError(null);
-    const local = byCode.get(code.trim().toLowerCase());
-    let line = local;
-    if (!line) {
-      try {
-        const { item } = await api<{ item: { id: number; name: string } }>(
-          `/api/checkout/lookup?code=${encodeURIComponent(code)}`,
-          "GET",
-        );
-        line = lines.find((row) => row.item_id === item.id);
-        if (!line) {
-          setError(`${item.name} was not on this checkout.`);
-          return;
-        }
-      } catch (err) {
-        setError((err as Error).message);
+    const local = matchCheckoutQuery(code, lines);
+    if (local.exact) {
+      bump(local.exact);
+      return;
+    }
+    if (local.matches.length > 1) {
+      setChoices(local.matches);
+      setStatus(null);
+      return;
+    }
+    try {
+      const result = await api<{ item: { id: number; name: string } | null; matches: { name: string }[] }>(
+        `/api/checkout/lookup?code=${encodeURIComponent(code)}`,
+        "GET",
+      );
+      const line = result.item ? lines.find((row) => row.item_id === result.item!.id) : undefined;
+      if (result.item && !line) {
+        setChoices([]);
+        setError(`${result.item.name} was not on this checkout.`);
         return;
       }
+      setChoices([]);
+      setError(result.matches.length > 0 ? "None of those items are on this checkout." : "No matching item on this checkout.");
+    } catch (err) {
+      setChoices([]);
+      setError((err as Error).message);
     }
-    setReturned((current) => {
-      const next = Math.min(line!.quantity_out, (current[line!.item_id] ?? 0) + 1);
-      return { ...current, [line!.item_id]: next };
-    });
-    setStatus(`Returning ${line.name}`);
-  }, [byCode, lines]);
+  }, [bump, lines]);
 
   function setQty(itemId: number, quantityOut: number, value: number) {
     const next = Number.isFinite(value) ? Math.max(0, Math.min(quantityOut, Math.trunc(value))) : 0;
@@ -79,14 +87,39 @@ export function CheckinForm({ sessionId, lines }: { sessionId: number; lines: Li
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-      <RapidScanner onCode={addCode} disabled={saving} />
+      <RapidScanner onCode={addCode} disabled={saving} placeholder="Type a name from this checkout, or scan it…" />
       <div className="min-w-0 space-y-4">
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
         {status && !error && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{status}</p>}
+        {choices.length > 0 && (
+          <div className="card overflow-hidden">
+            <div className="border-b border-slate-100 px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-slate-800">Matching items</h2>
+              <p className="text-xs text-slate-500">Pick the unused item you are bringing back.</p>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {choices.map((line) => (
+                <li key={line.item_id}>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-slate-50"
+                    onClick={() => bump(line)}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-slate-900">{line.name}</span>
+                      <span className="font-mono text-xs text-slate-500">{line.sku}</span>
+                    </span>
+                    <span className="text-sm text-slate-500">took {line.quantity_out}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="card overflow-hidden">
           <div className="border-b border-slate-100 px-5 py-3.5">
             <h2 className="text-sm font-semibold text-slate-800">Unused items coming back</h2>
-            <p className="text-xs text-slate-500">Scan each unused item, or set the return quantity. Anything not returned is recorded as used.</p>
+            <p className="text-xs text-slate-500">Type a name or scan each unused item, or set the return quantity. Anything not returned is recorded as used.</p>
           </div>
           <ul className="divide-y divide-slate-100">
             {lines.map((line) => {

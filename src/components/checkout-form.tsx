@@ -19,29 +19,45 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
   const [lines, setLines] = useState<PendingLine[]>([]);
+  const [choices, setChoices] = useState<LookupItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const visibleDevices = devices.filter((d) => !customerId || d.customer_id === Number(customerId));
 
+  const addItem = useCallback((item: LookupItem) => {
+    setChoices([]);
+    setError(null);
+    setLines((current) => {
+      const existing = current.find((line) => line.item_id === item.id);
+      if (existing) {
+        return current.map((line) =>
+          line.item_id === item.id ? { ...line, quantity: line.quantity + 1, on_hand: item.quantity } : line,
+        );
+      }
+      return [...current, { item_id: item.id, sku: item.sku, name: item.name, quantity: 1, on_hand: item.quantity }];
+    });
+    setStatus(`Added ${item.name}`);
+  }, []);
+
   const addCode = useCallback(async (code: string) => {
     setError(null);
     try {
-      const { item } = await api<{ item: LookupItem }>(`/api/checkout/lookup?code=${encodeURIComponent(code)}`, "GET");
-      setLines((current) => {
-        const existing = current.find((line) => line.item_id === item.id);
-        if (existing) {
-          return current.map((line) =>
-            line.item_id === item.id ? { ...line, quantity: line.quantity + 1, on_hand: item.quantity } : line,
-          );
-        }
-        return [...current, { item_id: item.id, sku: item.sku, name: item.name, quantity: 1, on_hand: item.quantity }];
-      });
-      setStatus(`Added ${item.name}`);
+      const result = await api<{ item: LookupItem | null; matches: LookupItem[] }>(
+        `/api/checkout/lookup?code=${encodeURIComponent(code)}`,
+        "GET",
+      );
+      if (result.item) {
+        addItem(result.item);
+        return;
+      }
+      setChoices(result.matches);
+      setStatus(null);
     } catch (err) {
+      setChoices([]);
       setError((err as Error).message);
     }
-  }, []);
+  }, [addItem]);
 
   function setQuantity(itemId: number, quantity: number) {
     setLines((current) =>
@@ -136,13 +152,38 @@ export function CheckoutForm({ customers, devices }: { customers: Customer[]; de
       <div className="min-w-0 space-y-4">
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
         {status && !error && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{status}</p>}
+        {choices.length > 0 && (
+          <div className="card overflow-hidden">
+            <div className="border-b border-slate-100 px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-slate-800">Matching items</h2>
+              <p className="text-xs text-slate-500">Several items match that name. Pick the one leaving the stockroom.</p>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {choices.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-slate-50"
+                    onClick={() => addItem(item)}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-slate-900">{item.name}</span>
+                      <span className="font-mono text-xs text-slate-500">{item.sku}</span>
+                    </span>
+                    <span className="text-sm text-slate-500">{item.quantity} on hand</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="card overflow-hidden">
           <div className="border-b border-slate-100 px-5 py-3.5">
             <h2 className="text-sm font-semibold text-slate-800">Pending items</h2>
-            <p className="text-xs text-slate-500">Re-scan an item to add another. Nothing leaves stock until you process checkout.</p>
+            <p className="text-xs text-slate-500">Search again or re-scan to add another. Nothing leaves stock until you process checkout.</p>
           </div>
           {lines.length === 0 ? (
-            <p className="px-5 py-10 text-center text-sm text-slate-500">Scan items to build this checkout.</p>
+            <p className="px-5 py-10 text-center text-sm text-slate-500">Search by name, or scan a barcode, to build this checkout.</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {lines.map((line) => (

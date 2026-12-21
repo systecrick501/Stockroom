@@ -53,7 +53,7 @@ smaller server bundle the Dockerfile copies.
   and customer device the stock went to. Quantities change only through movements.
 - **Scan**: camera scanning of barcodes and QR codes (needs HTTPS, e.g. the published app), plus manual / USB scanner entry.
   Matches item barcode or SKU, device asset tag or serial; record movements right from the result.
-- **Technician checkout**: Staff and admins start an onsite job or other checkout, rapid-scan items (re-scan adds quantity),
+- **Technician checkout**: Staff and admins start an onsite job or other checkout, then scan a barcode or SKU or type an item name (re-scan adds quantity),
   then process the batch. Stock-out movements stay linked to the open session. On return, unused items are scanned or
   quantities adjusted; check-in writes stock-in movements for returns, records the remainder as used, and closes the
   session. Read-only users can view sessions. Checkout stays in Stockroom and never writes to HaloPSA or NinjaOne.
