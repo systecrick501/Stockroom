@@ -297,14 +297,33 @@ export async function deviceEvents(deviceId: number): Promise<DeviceEventRow[]> 
   );
 }
 
+/** Other prefixes count only in Stockroom's five-digit format, so an imported serial can't inflate the sequence. */
+export function computeNextAssetTag(prefix: string, existingTags: string[]): string {
+  const lowerPrefix = prefix.toLowerCase();
+  let max = 100;
+  for (const raw of existingTags) {
+    const tag = raw.trim();
+    if (!tag) continue;
+    let digits: string | null = null;
+    if (tag.toLowerCase().startsWith(lowerPrefix)) {
+      const rest = tag.slice(prefix.length);
+      if (/^[0-9]{1,9}$/.test(rest)) digits = rest;
+    } else if (!/^halo-/i.test(tag)) {
+      const match = /^[A-Za-z](?:[A-Za-z0-9-]*[A-Za-z-])?([0-9]{5})$/.exec(tag);
+      if (match) digits = match[1];
+    }
+    if (digits) {
+      const n = Number(digits);
+      if (Number.isSafeInteger(n) && n > max) max = n;
+    }
+  }
+  return `${prefix}${String(max + 1).padStart(5, "0")}`;
+}
+
 export async function nextAssetTag(): Promise<string> {
   const prefix = (await one<{ value: string }>("select value from app_settings where key = 'asset_tag_prefix'"))?.value ?? "AT-";
-  const row = await one<{ n: number }>(
-    `select coalesce(max(substring(asset_tag from length($1) + 1)::int), 100)::int as n
-     from devices where asset_tag like $1 || '%' and substring(asset_tag from length($1) + 1) ~ '^[0-9]+$'`,
-    [prefix],
-  );
-  return `${prefix}${String((row?.n ?? 100) + 1).padStart(5, "0")}`;
+  const rows = await sql<{ asset_tag: string }>("select asset_tag from devices");
+  return computeNextAssetTag(prefix, rows.map((r) => r.asset_tag));
 }
 
 export async function dashboardStats() {

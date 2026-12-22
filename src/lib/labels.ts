@@ -34,41 +34,20 @@ export function validateSupportContact(body: Record<string, unknown>): SupportCo
   return { phone, address };
 }
 
-/** Resolves the public origin for QR code links, preferring STOCKROOM_PUBLIC_URL over request headers. */
-export function publicOrigin(
-  headers?: { get(name: string): string | null },
-  configuredUrl = process.env.STOCKROOM_PUBLIC_URL,
-): string | null {
-  const configured = configuredUrl?.trim();
-  if (configured) {
-    try {
-      const url = new URL(configured);
-      if (url.protocol === "http:" || url.protocol === "https:") return url.origin;
-    } catch {
-      // Fall through to request headers.
-    }
-  }
-  const rawHost = headers?.get("x-forwarded-host") || headers?.get("host") || "";
-  const host = rawHost.split(",")[0]?.trim() ?? "";
-  if (!host || !/^(?:[\w.-]+|\[[0-9a-fA-F:]+\])(?::\d+)?$/.test(host)) return null;
-  const rawProto = (headers?.get("x-forwarded-proto") || "").split(",")[0]?.trim().toLowerCase();
-  const isLocal = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
-  const proto = rawProto === "http" || rawProto === "https" ? rawProto : isLocal ? "http" : "https";
-  return `${proto}://${host}`;
-}
-
-export function qrPayload(origin: string | null, kind: "item" | "device", id: number, fallbackCode: string): string {
-  return origin ? `${origin}/${kind === "item" ? "items" : "devices"}/${id}` : fallbackCode;
-}
-
-/** Renders a QR code or Code 128 barcode as an SVG string, or null when the text can't be encoded. */
-export function codeSvg(text: string, kind: "qr" | "barcode"): string | null {
+/** Fixed address for QR links from STOCKROOM_PUBLIC_URL, or null to use the address the browser is on. */
+export function configuredOrigin(value = process.env.STOCKROOM_PUBLIC_URL): string | null {
   try {
-    return bwipjs.toSVG(
-      kind === "qr"
-        ? { bcid: "qrcode", text, scale: 3, paddingwidth: 0, paddingheight: 0 }
-        : { bcid: "code128", text, scale: 2, height: 9, includetext: false, paddingwidth: 0, paddingheight: 0 },
-    );
+    const url = new URL(value?.trim() ?? "");
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Renders a Code 128 barcode as an SVG string, or null when the text can't be encoded. */
+export function barcodeSvg(text: string): string | null {
+  try {
+    return bwipjs.toSVG({ bcid: "code128", text, scale: 2, height: 9, includetext: false, paddingwidth: 0, paddingheight: 0 });
   } catch {
     return null;
   }
