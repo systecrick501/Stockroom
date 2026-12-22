@@ -210,12 +210,22 @@ async function linkReplacement(q: Query, retiredId: number, successorId: number,
   await logDeviceEvent(q, successorId, "replacement", `Replaces ${retired.asset_tag}`, viewer);
 }
 
+/** Rejects a tag another device already uses, ignoring letter case. The unique index still guards races. */
+async function requireFreeAssetTag(q: Query, tag: string, exceptId: number | null) {
+  const [taken] = await q<{ asset_tag: string }>(
+    "select asset_tag from devices where lower(asset_tag) = lower($1) and ($2::int is null or id <> $2) limit 1",
+    [tag, exceptId],
+  );
+  if (taken) throw new ValidationError(`Asset tag ${taken.asset_tag} is already used by another device`);
+}
+
 export async function createDevice(body: Body, viewer: Viewer) {
   const f = deviceFields(body);
   const status = oneOf(body, "status", DEVICE_STATUSES, "Status");
   const replacesId = integer(body, "replaces_id", { min: 1, label: "Replaces" });
   await optionalRef("customers", f.customer_id);
   return transaction(async (q) => {
+    await requireFreeAssetTag(q, f.asset_tag, null);
     let predecessor: DeviceLock | null = null;
     if (replacesId) {
       predecessor = await lockDevice(q, replacesId);
@@ -300,6 +310,7 @@ export async function updateDevice(id: number, body: Body, viewer: Viewer) {
     }
 
     const f = deviceFields(body);
+    await requireFreeAssetTag(q, f.asset_tag, id);
     if (f.customer_id !== null) {
       const [c] = await q("select 1 from customers where id = $1", [f.customer_id]);
       if (!c) throw new ValidationError("Unknown customer");

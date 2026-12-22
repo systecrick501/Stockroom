@@ -323,7 +323,13 @@ export function computeNextAssetTag(prefix: string, existingTags: string[]): str
 export async function nextAssetTag(): Promise<string> {
   const prefix = (await one<{ value: string }>("select value from app_settings where key = 'asset_tag_prefix'"))?.value ?? "AT-";
   const rows = await sql<{ asset_tag: string }>("select asset_tag from devices");
-  return computeNextAssetTag(prefix, rows.map((r) => r.asset_tag));
+  const taken = new Set(rows.map((r) => r.asset_tag.trim().toLowerCase()));
+  let tag = computeNextAssetTag(prefix, rows.map((r) => r.asset_tag));
+  // Never hand out a tag another device already has, even one typed in a different case.
+  while (taken.has(tag.toLowerCase())) {
+    tag = `${prefix}${String(Number(tag.slice(prefix.length)) + 1).padStart(5, "0")}`;
+  }
+  return tag;
 }
 
 export async function dashboardStats() {
