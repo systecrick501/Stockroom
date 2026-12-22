@@ -22,6 +22,7 @@ function itemFields(body: Body) {
     reorder_threshold: integer(body, "reorder_threshold", { min: 0, label: "Reorder threshold" }) ?? 0,
     reorder_quantity: integer(body, "reorder_quantity", { min: 0, label: "Reorder quantity" }) ?? 0,
     unit_cost: decimal(body, "unit_cost", "Unit cost"),
+    customer_price: decimal(body, "customer_price", "Customer price"),
     barcode: text(body, "barcode", { max: 128, label: "Barcode" }) || null,
     supplier: text(body, "supplier", { max: 200 }),
     halo_item_id: integer(body, "halo_item_id", { min: 1, label: "Halo item ID" }),
@@ -36,10 +37,10 @@ export async function createItem(body: Body, viewer: Viewer) {
   return transaction(async (q) => {
     const [row] = await q<{ id: number }>(
       `insert into items (sku, name, description, category_id, location_id, quantity, reorder_threshold, reorder_quantity,
-                          unit_cost, barcode, supplier, halo_item_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+                          unit_cost, customer_price, barcode, supplier, halo_item_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
       [f.sku, f.name, f.description, f.category_id, f.location_id, initial, f.reorder_threshold, f.reorder_quantity,
-        f.unit_cost, f.barcode, f.supplier, f.halo_item_id],
+        f.unit_cost, f.customer_price, f.barcode, f.supplier, f.halo_item_id],
     );
     if (initial > 0) {
       await q(
@@ -66,10 +67,10 @@ export async function updateItem(id: number, body: Body) {
   await optionalRef("locations", f.location_id);
   const row = await one(
     `update items set sku = $2, name = $3, description = $4, category_id = $5, location_id = $6, reorder_threshold = $7,
-       reorder_quantity = $8, unit_cost = $9, barcode = $10, supplier = $11, halo_item_id = $12, updated_at = now()
+       reorder_quantity = $8, unit_cost = $9, customer_price = $10, barcode = $11, supplier = $12, halo_item_id = $13, updated_at = now()
      where id = $1 returning id`,
     [id, f.sku, f.name, f.description, f.category_id, f.location_id, f.reorder_threshold, f.reorder_quantity,
-      f.unit_cost, f.barcode, f.supplier, f.halo_item_id],
+      f.unit_cost, f.customer_price, f.barcode, f.supplier, f.halo_item_id],
   );
   if (!row) throw new ValidationError("Item not found");
   return { id };

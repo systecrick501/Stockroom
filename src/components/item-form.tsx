@@ -16,6 +16,7 @@ type Item = {
   reorder_threshold: number;
   reorder_quantity: number;
   unit_cost: number;
+  customer_price: number;
   barcode: string | null;
   supplier: string;
   halo_item_id: number | null;
@@ -98,6 +99,12 @@ export function ItemForm({
         <div>
           <label className="field-label" htmlFor="unit_cost">Unit cost (USD)</label>
           <input id="unit_cost" name="unit_cost" inputMode="decimal" className="input" defaultValue={item?.unit_cost ?? ""} placeholder="0.00" />
+          <p className="mt-1 text-xs text-slate-500">What you paid.</p>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="customer_price">Customer price (USD)</label>
+          <input id="customer_price" name="customer_price" inputMode="decimal" className="input" defaultValue={item?.customer_price ?? ""} placeholder="0.00" />
+          <p className="mt-1 text-xs text-slate-500">The set price charged to customers.</p>
         </div>
         <div>
           <label className="field-label" htmlFor="reorder_threshold">Low-stock alert at or below</label>

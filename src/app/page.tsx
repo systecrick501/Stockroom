@@ -41,7 +41,7 @@ export default async function DashboardPage() {
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat label="Items tracked" value={stats.item_count} hint={`${stats.unit_count} units on hand`} icon={<Boxes className="h-4 w-4" />} href="/items" />
-        <Stat label="Stock value" value={formatMoney(stats.stock_value)} hint="At unit cost" icon={<DollarSign className="h-4 w-4" />} href="/reports" />
+        <Stat label="Stock value" value={formatMoney(stats.stock_value)} hint={`At unit cost · ${formatMoney(stats.billable_value)} at customer price`} icon={<DollarSign className="h-4 w-4" />} href="/reports" />
         <Stat
           label="Low stock"
           value={stats.low_count}

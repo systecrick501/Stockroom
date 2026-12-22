@@ -23,12 +23,13 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
     listOptions("locations"),
   ]);
   const total = items.reduce((s, i) => s + i.quantity * i.unit_cost, 0);
+  const billable = items.reduce((s, i) => s + i.quantity * i.customer_price, 0);
 
   return (
     <>
       <PageHeader
         title="Items"
-        description={`${items.length} item${items.length === 1 ? "" : "s"} · ${formatMoney(total)} on hand`}
+        description={`${items.length} item${items.length === 1 ? "" : "s"} · ${formatMoney(total)} on hand at cost · ${formatMoney(billable)} at customer price`}
         actions={
           <>
             <Link href={`/labels?items=${items.map((i) => i.id).join(",")}`} className="btn-secondary">Print labels</Link>
@@ -73,7 +74,8 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
                   <th>Location</th>
                   <th className="text-right">Qty</th>
                   <th className="text-right">Reorder at</th>
-                  <th className="text-right">Value</th>
+                  <th className="text-right">Customer price</th>
+                  <th className="text-right">Value at cost</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -88,6 +90,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
                     <td className="text-slate-600">{item.location ?? "—"}</td>
                     <td className="text-right font-semibold tabular-nums">{item.quantity}</td>
                     <td className="text-right tabular-nums text-slate-500">{item.reorder_threshold}</td>
+                    <td className="text-right tabular-nums text-slate-600">{formatMoney(item.customer_price)}</td>
                     <td className="text-right tabular-nums text-slate-600">{formatMoney(item.quantity * item.unit_cost)}</td>
                     <td><StockBadge quantity={item.quantity} threshold={item.reorder_threshold} /></td>
                   </tr>

@@ -8,38 +8,45 @@ import { formatMoney } from "@/lib/format";
 export default async function ReportsPage() {
   await pageViewer();
   const [byCategory, byLocation, topUsed, byCustomer] = await Promise.all([
-    sql<{ name: string; items: number; units: number; value: number; low: number }>(
+    sql<{ name: string; items: number; units: number; value: number; billable: number; low: number }>(
       `select coalesce(c.name, 'Uncategorised') as name, count(i.id)::int as items, coalesce(sum(i.quantity), 0)::int as units,
               coalesce(sum(i.quantity * i.unit_cost), 0)::float8 as value,
+              coalesce(sum(i.quantity * i.customer_price), 0)::float8 as billable,
               count(*) filter (where i.quantity <= i.reorder_threshold)::int as low
        from items i left join categories c on c.id = i.category_id
        where not i.archived group by c.name order by value desc`,
     ),
-    sql<{ name: string; items: number; units: number; value: number }>(
+    sql<{ name: string; items: number; units: number; value: number; billable: number }>(
       `select coalesce(l.name, 'No location') as name, count(i.id)::int as items, coalesce(sum(i.quantity), 0)::int as units,
-              coalesce(sum(i.quantity * i.unit_cost), 0)::float8 as value
+              coalesce(sum(i.quantity * i.unit_cost), 0)::float8 as value,
+              coalesce(sum(i.quantity * i.customer_price), 0)::float8 as billable
        from items i left join locations l on l.id = i.location_id
        where not i.archived group by l.name order by value desc`,
     ),
-    sql<{ id: number; name: string; sku: string; used: number; value: number }>(
-      `select i.id, i.name, i.sku, (-sum(m.quantity_change))::int as used, (-sum(m.quantity_change) * i.unit_cost)::float8 as value
+    sql<{ id: number; name: string; sku: string; used: number; value: number; billable: number }>(
+      `select i.id, i.name, i.sku, (-sum(m.quantity_change))::int as used,
+              (-sum(m.quantity_change) * i.unit_cost)::float8 as value,
+              (-sum(m.quantity_change) * i.customer_price)::float8 as billable
        from stock_movements m join items i on i.id = m.item_id
        where m.movement_type = 'out' and m.created_at > now() - interval '30 days'
        group by i.id order by used desc limit 8`,
     ),
-    sql<{ id: number; name: string; units: number; value: number }>(
-      `select c.id, c.name, (-sum(m.quantity_change))::int as units, (-sum(m.quantity_change * i.unit_cost))::float8 as value
+    sql<{ id: number; name: string; units: number; value: number; billable: number }>(
+      `select c.id, c.name, (-sum(m.quantity_change))::int as units,
+              (-sum(m.quantity_change * i.unit_cost))::float8 as value,
+              (-sum(m.quantity_change * i.customer_price))::float8 as billable
        from stock_movements m join items i on i.id = m.item_id join customers c on c.id = m.customer_id
        where m.movement_type = 'out' and m.created_at > now() - interval '30 days'
        group by c.id order by value desc limit 8`,
     ),
   ]);
   const totalValue = byCategory.reduce((s, r) => s + r.value, 0);
+  const totalBillable = byCategory.reduce((s, r) => s + r.billable, 0);
   const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
 
   const exports = [
-    { href: "/api/export/stock-levels", title: "Stock levels", body: "Every active item with quantity, thresholds, cost and value." },
+    { href: "/api/export/stock-levels", title: "Stock levels", body: "Every active item with quantity, thresholds, cost, customer price and value." },
     { href: "/api/export/low-stock", title: "Low stock / reorder list", body: "Items at or below their threshold, with a suggested order quantity." },
     { href: `/api/export/movements?from=${monthAgo}&to=${today}`, title: "Movements – last 30 days", body: "Every in, out and adjustment with who, why, customer and ticket." },
     { href: "/api/export/movements", title: "Movements – full history", body: "Up to the latest 5,000 movements." },
@@ -48,7 +55,7 @@ export default async function ReportsPage() {
 
   return (
     <>
-      <PageHeader title="Reports" description="Stock value, usage, and CSV exports for spreadsheets or accounting." />
+      <PageHeader title="Reports" description="Stock value at cost, value at customer price, usage, and CSV exports for spreadsheets or accounting." />
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {exports.map((e) => (
@@ -63,10 +70,11 @@ export default async function ReportsPage() {
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card title={`Stock value by category · ${formatMoney(totalValue)}`} padded={false}>
+      <div className="grid gap-6">
+        <Card title={`Stock value by category · ${formatMoney(totalValue)} at cost · ${formatMoney(totalBillable)} at customer price`} padded={false}>
+          <div className="overflow-x-auto">
           <table className="data-table">
-            <thead><tr><th>Category</th><th className="text-right">Items</th><th className="text-right">Units</th><th className="text-right">Low</th><th className="text-right">Value</th></tr></thead>
+            <thead><tr><th>Category</th><th className="text-right">Items</th><th className="text-right">Units</th><th className="text-right">Low</th><th className="text-right">At cost</th><th className="text-right">At customer price</th></tr></thead>
             <tbody>
               {byCategory.map((r) => (
                 <tr key={r.name}>
@@ -78,15 +86,18 @@ export default async function ReportsPage() {
                   <td className="text-right tabular-nums">{r.units}</td>
                   <td className={`text-right tabular-nums ${r.low ? "text-amber-600" : "text-slate-400"}`}>{r.low}</td>
                   <td className="text-right tabular-nums">{formatMoney(r.value)}</td>
+                  <td className="text-right tabular-nums">{formatMoney(r.billable)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         </Card>
 
         <Card title="Stock by location" padded={false}>
+          <div className="overflow-x-auto">
           <table className="data-table">
-            <thead><tr><th>Location</th><th className="text-right">Items</th><th className="text-right">Units</th><th className="text-right">Value</th></tr></thead>
+            <thead><tr><th>Location</th><th className="text-right">Items</th><th className="text-right">Units</th><th className="text-right">At cost</th><th className="text-right">At customer price</th></tr></thead>
             <tbody>
               {byLocation.map((r) => (
                 <tr key={r.name}>
@@ -94,21 +105,24 @@ export default async function ReportsPage() {
                   <td className="text-right tabular-nums">{r.items}</td>
                   <td className="text-right tabular-nums">{r.units}</td>
                   <td className="text-right tabular-nums">{formatMoney(r.value)}</td>
+                  <td className="text-right tabular-nums">{formatMoney(r.billable)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         </Card>
 
         <Card title="Most used · last 30 days" padded={false}>
           <table className="data-table">
-            <thead><tr><th>Item</th><th className="text-right">Units out</th><th className="text-right">Cost</th></tr></thead>
+            <thead><tr><th>Item</th><th className="text-right">Units out</th><th className="text-right">Cost</th><th className="text-right">Customer price</th></tr></thead>
             <tbody>
               {topUsed.map((r) => (
                 <tr key={r.id}>
                   <td><Link href={`/items/${r.id}`} className="font-medium hover:text-indigo-600">{r.name}</Link><div className="font-mono text-xs text-slate-500">{r.sku}</div></td>
                   <td className="text-right tabular-nums">{r.used}</td>
                   <td className="text-right tabular-nums">{formatMoney(r.value)}</td>
+                  <td className="text-right tabular-nums">{formatMoney(r.billable)}</td>
                 </tr>
               ))}
             </tbody>
@@ -117,13 +131,14 @@ export default async function ReportsPage() {
 
         <Card title="Stock issued by customer · last 30 days" padded={false}>
           <table className="data-table">
-            <thead><tr><th>Customer</th><th className="text-right">Units</th><th className="text-right">Cost</th></tr></thead>
+            <thead><tr><th>Customer</th><th className="text-right">Units</th><th className="text-right">Cost</th><th className="text-right">Customer price</th></tr></thead>
             <tbody>
               {byCustomer.map((r) => (
                 <tr key={r.id}>
                   <td><Link href={`/customers/${r.id}`} className="font-medium hover:text-indigo-600">{r.name}</Link></td>
                   <td className="text-right tabular-nums">{r.units}</td>
                   <td className="text-right tabular-nums">{formatMoney(r.value)}</td>
+                  <td className="text-right tabular-nums">{formatMoney(r.billable)}</td>
                 </tr>
               ))}
             </tbody>

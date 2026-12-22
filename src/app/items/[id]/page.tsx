@@ -50,7 +50,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <div className="card p-4">
               <div className="text-xs text-slate-500">On hand</div>
               <div className="mt-1 text-3xl font-semibold tabular-nums">{item.quantity}</div>
@@ -63,6 +63,10 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
               <div className="text-xs text-slate-500">Stock value</div>
               <div className="mt-1 text-3xl font-semibold tabular-nums text-slate-600">{formatMoney(item.quantity * item.unit_cost)}</div>
             </div>
+            <div className="card p-4">
+              <div className="text-xs text-slate-500">At customer price</div>
+              <div className="mt-1 text-3xl font-semibold tabular-nums text-slate-600">{formatMoney(item.quantity * item.customer_price)}</div>
+            </div>
           </div>
 
           <Card title="Details">
@@ -72,6 +76,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
               <Field label="Supplier">{item.supplier}</Field>
               <Field label="Barcode"><span className="font-mono">{item.barcode ?? `${item.sku} (SKU)`}</span></Field>
               <Field label="Unit cost">{formatMoney(item.unit_cost)}</Field>
+              <Field label="Customer price">{formatMoney(item.customer_price)}</Field>
               <Field label="Usual reorder qty">{item.reorder_quantity}</Field>
               <Field label="Halo item ID">{item.halo_item_id ? `#${item.halo_item_id}` : null}</Field>
               <div className="sm:col-span-2">

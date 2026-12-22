@@ -43,6 +43,8 @@ export async function buildReport(report: ReportKey, params: URLSearchParams): P
         ["Suggested order", (r) => Math.max(r.reorder_quantity, r.reorder_threshold - r.quantity + 1, 0)],
         ["Unit cost", (r) => r.unit_cost.toFixed(2)],
         ["Stock value", (r) => (r.unit_cost * r.quantity).toFixed(2)],
+        ["Customer price", (r) => r.customer_price.toFixed(2)],
+        ["Value at customer price", (r) => (r.customer_price * r.quantity).toFixed(2)],
         ["Barcode", (r) => r.barcode],
         ["Supplier", (r) => r.supplier],
       ]);

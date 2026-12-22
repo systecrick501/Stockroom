@@ -14,6 +14,7 @@ export type ItemRow = {
   reorder_threshold: number;
   reorder_quantity: number;
   unit_cost: number;
+  customer_price: number;
   barcode: string | null;
   supplier: string;
   halo_item_id: number | null;
@@ -99,7 +100,7 @@ export type Option = { id: number; name: string };
 
 const ITEM_SELECT = `
   select i.id, i.sku, i.name, i.description, i.category_id, c.name as category, i.location_id, l.name as location,
-         i.quantity, i.reorder_threshold, i.reorder_quantity, i.unit_cost::float8 as unit_cost, i.barcode, i.supplier,
+         i.quantity, i.reorder_threshold, i.reorder_quantity, i.unit_cost::float8 as unit_cost, i.customer_price::float8 as customer_price, i.barcode, i.supplier,
          i.halo_item_id, i.archived, i.updated_at::text
   from items i
   left join categories c on c.id = i.category_id
@@ -337,6 +338,7 @@ export async function dashboardStats() {
     item_count: number;
     unit_count: number;
     stock_value: number;
+    billable_value: number;
     low_count: number;
     out_count: number;
     device_count: number;
@@ -348,6 +350,7 @@ export async function dashboardStats() {
        (select count(*)::int from items where not archived) as item_count,
        (select coalesce(sum(quantity), 0)::int from items where not archived) as unit_count,
        (select coalesce(sum(quantity * unit_cost), 0)::float8 from items where not archived) as stock_value,
+       (select coalesce(sum(quantity * customer_price), 0)::float8 from items where not archived) as billable_value,
        (select count(*)::int from items where not archived and quantity <= reorder_threshold) as low_count,
        (select count(*)::int from items where not archived and quantity <= 0) as out_count,
        (select count(*)::int from devices where status <> 'retired') as device_count,
