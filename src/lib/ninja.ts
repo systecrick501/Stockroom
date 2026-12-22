@@ -1,5 +1,9 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { loadCredential } from "./credentials";
 import { one, sql } from "./db";
+import { NINJA_REGIONS } from "./instance-url";
+import { NINJA_WRITES_AVAILABLE } from "./integration-mode";
 import { getIntegrationSettings, IntegrationError, requireNinjaRead, requireNinjaWrite } from "./integrations";
 import { customerIsMapped, MappingError, mappedCustomerId } from "./mapping-rules";
 import { requireProviderScope } from "./mappings";
@@ -9,7 +13,7 @@ import { matchesCode, type AssetResults } from "./scan";
 /**
  * NinjaOne public API v2 client (OAuth2 client credentials).
  *
- * Env:
+ * An admin connects it in Settings, which stores the secret encrypted. These server variables override that:
  *   NINJA_BASE_URL       Instance URL or region: app.ninjarmm.com (US), us2, eu, ca, oc. e.g. https://eu.ninjarmm.com or "eu"
  *   NINJA_CLIENT_ID      Client App ID of an "API Services (machine-to-machine)" app
  *   NINJA_CLIENT_SECRET  Its client secret
@@ -23,20 +27,11 @@ const MAX_PAGES = 40;
 const TIMEOUT_MS = 20_000;
 const MAX_TAG_WRITES_PER_SYNC = 1000;
 
-const REGIONS: Record<string, string> = {
-  us: "https://app.ninjarmm.com",
-  app: "https://app.ninjarmm.com",
-  us2: "https://us2.ninjarmm.com",
-  eu: "https://eu.ninjarmm.com",
-  ca: "https://ca.ninjarmm.com",
-  oc: "https://oc.ninjarmm.com",
-};
-
 export const FIELD_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
-type NinjaConfig = { baseUrl: string; clientId: string; clientSecret: string };
+export type NinjaConfig = { baseUrl: string; clientId: string; clientSecret: string };
 
-export type NinjaStatus = { configured: boolean; missing: string[]; host: string | null };
+export type NinjaStatus = { configured: boolean; host: string | null; source: "server" | "app" | null };
 
 export class NinjaError extends Error {}
 
@@ -45,7 +40,7 @@ function env(name: string): string {
 }
 
 function resolveBaseUrl(raw: string): string | null {
-  const region = REGIONS[raw.toLowerCase()];
+  const region = NINJA_REGIONS[raw.toLowerCase()];
   if (region) return region;
   try {
     const url = new URL(raw.includes("://") ? raw : `https://${raw}`);
@@ -55,29 +50,34 @@ function resolveBaseUrl(raw: string): string | null {
   }
 }
 
-function readConfig(): NinjaConfig | null {
-  if (REQUIRED.some((n) => env(n) === "")) return null;
+function serverConfig(): NinjaConfig | null {
+  if (REQUIRED.some((name) => env(name) === "")) return null;
   const baseUrl = resolveBaseUrl(env("NINJA_BASE_URL"));
   if (!baseUrl) return null;
   return { baseUrl, clientId: env("NINJA_CLIENT_ID"), clientSecret: env("NINJA_CLIENT_SECRET") };
 }
 
-export function ninjaStatus(): NinjaStatus {
-  const missing: string[] = REQUIRED.filter((n) => env(n) === "");
-  const base = env("NINJA_BASE_URL") ? resolveBaseUrl(env("NINJA_BASE_URL")) : null;
-  if (env("NINJA_BASE_URL") && !base) missing.push("NINJA_BASE_URL (invalid)");
-  return { configured: missing.length === 0, missing, host: base ? new URL(base).host : null };
+export async function ninjaStatus(): Promise<NinjaStatus> {
+  const server = serverConfig();
+  const config = server ?? (await loadCredential("ninja"));
+  return {
+    configured: config !== null,
+    host: config ? new URL(config.baseUrl).host : null,
+    source: server ? "server" : config ? "app" : null,
+  };
 }
 
 export async function assetTagField(): Promise<string> {
   return (await one<{ value: string }>("select value from app_settings where key = 'ninja_asset_tag_field'"))?.value ?? "assetTag";
 }
 
-const tokenCache = globalThis as unknown as { ninjaToken?: { value: string; expiresAt: number } };
+const tokenCache = globalThis as unknown as { ninjaToken?: { key: string; value: string; expiresAt: number } };
+const SCOPE = NINJA_WRITES_AVAILABLE ? "monitoring management" : "monitoring";
 
 async function getToken(config: NinjaConfig): Promise<string> {
   const cached = tokenCache.ninjaToken;
-  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.value;
+  const key = createHash("sha256").update(JSON.stringify([config.baseUrl, config.clientId, config.clientSecret])).digest("hex");
+  if (cached?.key === key && cached.expiresAt > Date.now() + 60_000) return cached.value;
   const res = await fetch(`${config.baseUrl}/ws/oauth/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -85,18 +85,19 @@ async function getToken(config: NinjaConfig): Promise<string> {
       grant_type: "client_credentials",
       client_id: config.clientId,
       client_secret: config.clientSecret,
-      scope: "monitoring management",
+      scope: SCOPE,
     }),
+    redirect: "error",
     signal: AbortSignal.timeout(TIMEOUT_MS),
     cache: "no-store",
   }).catch((e: unknown) => {
     throw new NinjaError(`Could not reach NinjaOne (${(e as Error).name})`);
   });
   if (!res.ok)
-    throw new NinjaError(`NinjaOne auth failed with HTTP ${res.status}. Check the client ID/secret, region and that the app allows Client Credentials with Monitoring + Management scopes.`);
+    throw new NinjaError(`NinjaOne auth failed with HTTP ${res.status}. Check the client ID/secret, region and that the app allows the Client Credentials grant with the Monitoring scope.`);
   const body = (await res.json()) as { access_token?: string; expires_in?: number };
   if (!body.access_token) throw new NinjaError("NinjaOne auth response had no access token");
-  tokenCache.ninjaToken = { value: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 };
+  tokenCache.ninjaToken = { key, value: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 };
   return body.access_token;
 }
 
@@ -144,8 +145,8 @@ export type NinjaDevice = {
   system?: { manufacturer?: string; model?: string; serialNumber?: string; biosSerialNumber?: string };
 };
 
-function requireConfig(): NinjaConfig {
-  const config = readConfig();
+async function requireConfig(): Promise<NinjaConfig> {
+  const config = serverConfig() ?? (await loadCredential("ninja"));
   if (!config) throw new NinjaError("NinjaOne is not configured");
   return config;
 }
@@ -191,17 +192,17 @@ async function scanReport<T>(config: NinjaConfig, report: string, field?: string
   };
 }
 
-export async function lookupNinjaDevice(code: string, field: string, scope?: Map<number, number>): Promise<AssetResults> {
+export async function lookupNinjaDevice(code: string, field: string | null, scope?: Map<number, number>): Promise<AssetResults> {
   if (!scope) await requireNinjaRead();
-  const config = requireConfig();
+  const config = await requireConfig();
   scope ??= await requireProviderScope("ninja");
-  if (!FIELD_NAME_PATTERN.test(field)) throw new NinjaError("Invalid tag field");
+  if (field !== null && !FIELD_NAME_PATTERN.test(field)) throw new NinjaError("Invalid tag field");
   await getToken(config);
   const [systems, tags] = await Promise.allSettled([
     scanReport<SystemRow>(config, "computer-systems"),
-    scanReport<TagRow>(config, "custom-fields", field),
+    field === null ? null : scanReport<TagRow>(config, "custom-fields", field),
   ]);
-  if (systems.status === "rejected" && tags.status === "rejected") throw new NinjaError("Reports unavailable");
+  if (systems.status === "rejected" && (field === null || tags.status === "rejected")) throw new NinjaError("Reports unavailable");
 
   const warnings = [];
   const matches: AssetResults["matches"] = [];
@@ -215,7 +216,9 @@ export async function lookupNinjaDevice(code: string, field: string, scope?: Map
     }
     if (systems.value.truncated) warnings.push("Serial search limited to the first report page.");
   } else warnings.push("Could not check serial numbers.");
-  if (tags.status === "fulfilled") {
+  if (field === null) {
+    // Tag matching is off, so only serial numbers are checked.
+  } else if (tags.status === "fulfilled" && tags.value) {
     for (const row of tags.value.rows) {
       const tag = row.fields?.[field];
       if (typeof tag === "string") byTag.set(row.deviceId, tag);
@@ -245,12 +248,15 @@ export async function lookupNinjaDevice(code: string, field: string, scope?: Map
   return { matches, warning: warnings.join(" ") || undefined };
 }
 
+/** Signs in and lists organizations. Pass a config to check credentials before they are saved. */
+export async function listNinjaCompanies(config?: NinjaConfig): Promise<{ id: number; name: string }[]> {
+  if (!config) await requireNinjaRead();
+  const orgs = await listAll<NinjaOrg>(config ?? (await requireConfig()), "organizations");
+  return orgs.map(({ id, name }) => ({ id, name }));
+}
+
 export async function testNinjaConnection(): Promise<{ ok: true; organizationCount: number }> {
-  await requireNinjaRead();
-  const config = requireConfig();
-  const res = await ninjaFetch(config, "organizations?pageSize=1000");
-  if (!res.ok) throw new NinjaError(`NinjaOne GET /v2/organizations failed with HTTP ${res.status}`);
-  return { ok: true, organizationCount: ((await res.json()) as unknown[]).length };
+  return { ok: true, organizationCount: (await listNinjaCompanies()).length };
 }
 
 /** Writes the device's asset tag into its NinjaOne custom field. Returns an error message, or null on success. */
@@ -276,7 +282,7 @@ async function writeTag(config: NinjaConfig, field: string, deviceId: number, ni
 
 export async function pushAssetTag(deviceId: number): Promise<{ ok: true; field: string }> {
   await requireNinjaWrite();
-  const config = requireConfig();
+  const config = await requireConfig();
   const scope = await requireProviderScope("ninja");
   const device = await one<{ asset_tag: string; ninja_device_id: number | null; customer_id: number | null }>(
     "select asset_tag, ninja_device_id, customer_id from devices where id = $1",
@@ -310,10 +316,11 @@ export type NinjaSyncResult = {
  * Pulls NinjaOne organizations into customers and devices into customer devices, then writes each linked
  * device's asset tag back to NinjaOne. Devices match by NinjaOne ID, then serial number, then hostname,
  * so a record already linked to a Halo asset picks up its NinjaOne link instead of being duplicated.
+ * A linked device keeps its Stockroom customer, which can differ from the organization while it is on loan.
  */
 export async function syncFromNinja(triggeredBy: string): Promise<NinjaSyncResult> {
   await requireNinjaRead();
-  const config = requireConfig();
+  const config = await requireConfig();
   const scope = await requireProviderScope("ninja");
   const { ninjaWriteEnabled } = await getIntegrationSettings();
   const running = await one(
@@ -359,7 +366,7 @@ export async function syncFromNinja(triggeredBy: string): Promise<NinjaSyncResul
 
       let id =
         (await one<{ id: number }>(
-          `update devices set ${setLink} where ninja_device_id = $1 and (customer_id is null or customer_id = $2) returning id`,
+          `update devices set ${setLink} where ninja_device_id = $1 returning id`,
           fill,
         ))?.id ?? null;
       if (id) {

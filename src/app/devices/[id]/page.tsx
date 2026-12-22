@@ -5,7 +5,7 @@ import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, DEVICE_STATUS_TONE, Field, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { getIntegrationSettings } from "@/lib/integrations";
-import { ninjaWriteAllowed } from "@/lib/integration-mode";
+import { NINJA_WRITES_AVAILABLE, ninjaWriteAllowed } from "@/lib/integration-mode";
 import { assetTagField, ninjaStatus } from "@/lib/ninja";
 import { formatDate, formatDateTime, STATUS_LABELS } from "@/lib/format";
 import { deviceEvents, getDevice, listMovements, listReplacementCandidates } from "@/lib/queries";
@@ -22,7 +22,7 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
   ]);
   const canEdit = can(viewer, "manage_assets");
   const modes = await getIntegrationSettings();
-  const ninjaWriteOn = ninjaStatus().configured && ninjaWriteAllowed(modes.ninjaMode, modes.ninjaWriteEnabled);
+  const ninjaWriteOn = ninjaWriteAllowed(modes.ninjaMode, modes.ninjaWriteEnabled) && (await ninjaStatus()).configured;
   const ninjaField = device.ninja_device_id ? await assetTagField() : "";
   const today = new Date().toISOString().slice(0, 10);
   const warrantyExpired = device.warranty_expires && device.warranty_expires < today;
@@ -44,6 +44,11 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
         description={[device.device_type, device.make, device.model].filter(Boolean).join(" · ")}
         actions={
           <>
+            {device.status === "in_stock" && can(viewer, "checkout") && (
+              <Link href={`/checkout/new?mode=loan&loaner=${device.id}`} className="btn-primary">
+                Loan to customer
+              </Link>
+            )}
             <Link href={`/labels?devices=${device.id}`} className="btn-secondary">Print asset tag</Link>
             {canEdit && <Link href={`/devices/${device.id}/edit`} className="btn-secondary">Edit</Link>}
           </>
@@ -135,7 +140,7 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
                 )}
               </Card>
             )}
-            {device.ninja_device_id && (
+            {NINJA_WRITES_AVAILABLE && device.ninja_device_id && (
               <Card title="NinjaOne asset tag">
                 <p className="text-sm text-slate-600">
                   Field <code className="rounded bg-slate-100 px-1 font-mono text-xs">{ninjaField}</code>:{" "}
