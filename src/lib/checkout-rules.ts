@@ -1,4 +1,4 @@
-export type CheckoutKind = "onsite" | "other";
+export type CheckoutKind = "onsite" | "other" | "loan";
 
 export type CheckoutLineInput = { item_id: number; quantity: number };
 
@@ -10,10 +10,14 @@ export function usedQuantity(quantityOut: number, quantityReturned: number): num
 
 export function checkoutReason(kind: CheckoutKind, reason: string, customerName?: string | null): string {
   if (kind === "other") return reason;
+  if (kind === "loan") return reason || (customerName ? `Customer loan · ${customerName}` : "Customer loan");
   return customerName ? `Onsite job · ${customerName}` : "Onsite job";
 }
 
-export function mergeCheckoutLines(lines: CheckoutLineInput[]): CheckoutLineInput[] {
+export function mergeCheckoutLines(
+  lines: CheckoutLineInput[],
+  options: { allowEmpty?: boolean } = {},
+): CheckoutLineInput[] {
   const merged = new Map<number, number>();
   for (const line of lines) {
     if (!Number.isInteger(line.item_id) || line.item_id < 1) {
@@ -24,7 +28,9 @@ export function mergeCheckoutLines(lines: CheckoutLineInput[]): CheckoutLineInpu
     }
     merged.set(line.item_id, (merged.get(line.item_id) ?? 0) + line.quantity);
   }
-  if (merged.size === 0) throw new CheckoutError("Scan at least one item before processing checkout.");
+  if (merged.size === 0 && !options.allowEmpty) {
+    throw new CheckoutError("Scan at least one item before processing checkout.");
+  }
   return [...merged.entries()].map(([item_id, quantity]) => ({ item_id, quantity }));
 }
 

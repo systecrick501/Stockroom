@@ -1,6 +1,7 @@
 import { can, errorResponse } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { haloStatus, lookupHaloAsset } from "@/lib/halo";
+import { NINJA_WRITES_AVAILABLE } from "@/lib/integration-mode";
 import { requireHaloRead, requireNinjaRead } from "@/lib/integrations";
 import { MappingError } from "@/lib/mapping-rules";
 import { requireProviderScope } from "@/lib/mappings";
@@ -63,13 +64,13 @@ export const POST = route("view", async ({ body, viewer }) => {
   } catch (error) {
     return errorResponse(409, (error as Error).message);
   }
-  if (!(halo ? haloStatus() : ninjaStatus()).configured) {
+  if (!(await (halo ? haloStatus() : ninjaStatus())).configured) {
     return errorResponse(409, `${provider} is not configured.`);
   }
   let results;
   try {
     const scope = await requireProviderScope(halo ? "halo" : "ninja");
-    results = await (halo ? lookupHaloAsset(code, scope) : lookupNinjaDevice(code, await assetTagField(), scope));
+    results = await (halo ? lookupHaloAsset(code, scope) : lookupNinjaDevice(code, NINJA_WRITES_AVAILABLE ? await assetTagField() : null, scope));
   } catch (error) {
     if (error instanceof MappingError) return errorResponse(409, error.message);
     return errorResponse(502, `Could not search ${provider}. Check the connection in Settings.`);

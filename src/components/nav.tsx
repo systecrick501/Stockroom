@@ -38,12 +38,16 @@ const LINKS = [
 export function Nav({
   user,
   lowCount,
+  openCheckoutCount = 0,
   isAdmin = false,
+  canCheckout = false,
   canSignOut = false,
 }: {
   user: { name: string; role: string };
   lowCount: number;
+  openCheckoutCount?: number;
   isAdmin?: boolean;
+  canCheckout?: boolean;
   canSignOut?: boolean;
 }) {
   const pathname = usePathname();
@@ -67,6 +71,9 @@ export function Nav({
           {href === "/items" && lowCount > 0 && (
             <span className="rounded-full bg-amber-400/20 px-1.5 text-xs text-amber-300">{lowCount}</span>
           )}
+          {href === "/checkout" && openCheckoutCount > 0 && (
+            <span className="rounded-full bg-amber-400/20 px-1.5 text-xs text-amber-300">{openCheckoutCount}</span>
+          )}
         </Link>
       ))}
     </nav>
@@ -87,13 +94,21 @@ export function Nav({
           <span className="lg:hidden"><BrandLockup compact /></span>
           <span className="hidden lg:inline-flex"><BrandLockup /></span>
         </Link>
-        <button
-          aria-label="Open menu"
-          className="text-brand-navy lg:hidden"
-          onClick={() => setOpen(true)}
-        >
-          <Menu className="h-5 w-5" />
-        </button>
+        <div className="flex items-center gap-2">
+          {canCheckout && (
+            <Link href="/checkout/new" className="btn-primary py-1.5 text-xs sm:text-sm">
+              <ClipboardCheck className="h-4 w-4" />
+              <span>Checkout</span>
+            </Link>
+          )}
+          <button
+            aria-label="Open menu"
+            className="text-brand-navy lg:hidden"
+            onClick={() => setOpen(true)}
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+        </div>
       </header>
       <aside className="no-print fixed top-16 bottom-0 left-0 z-30 hidden w-60 flex-col gap-6 bg-brand-navy px-3 py-5 lg:flex">
         {links}

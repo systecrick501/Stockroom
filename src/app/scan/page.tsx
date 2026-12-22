@@ -13,6 +13,7 @@ export default async function ScanPage() {
   const canManageItems = can(viewer, "manage_items");
   const canManageAssets = can(viewer, "manage_assets");
   const canCheckout = can(viewer, "checkout");
+  const [halo, ninja] = canManageAssets ? await Promise.all([haloStatus(), ninjaStatus()]) : [null, null];
   const [customers, devices, categories, locations, modes] = await Promise.all([
     canManageItems ? sql<{ id: number; name: string }>("select id, name from customers order by name") : [],
     canManageItems
@@ -49,8 +50,8 @@ export default async function ScanPage() {
             ? {
                 categories,
                 locations,
-                halo: canManageAssets && haloStatus().configured && modes.haloMode === "read_only",
-                ninja: canManageAssets && ninjaStatus().configured && modes.ninjaMode === "read_only",
+                halo: halo?.configured === true && modes.haloMode === "read_only",
+                ninja: ninja?.configured === true && modes.ninjaMode === "read_only",
               }
             : null
         }

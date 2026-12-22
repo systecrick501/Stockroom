@@ -377,3 +377,9 @@ export async function updateCustomer(id: number, body: Body) {
   if (!row) throw new ValidationError("Customer not found");
   return { id };
 }
+
+export async function deleteCustomer(id: number) {
+  const row = await one<{ id: number }>("delete from customers where id = $1 returning id", [id]);
+  if (!row) throw new ValidationError("Customer not found");
+  return { ok: true, id: row.id };
+}

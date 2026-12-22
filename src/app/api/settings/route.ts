@@ -35,7 +35,7 @@ async function save(key: string, value: string) {
 function rejectSecrets(body: Record<string, unknown>) {
   for (const key of Object.keys(body)) {
     if (SECRET_KEYS.includes(key) || /secret|password|token/i.test(key)) {
-      throw new ValidationError("API credentials are entered in App Secrets, not in Stockroom.");
+      throw new ValidationError("API credentials are saved with Connect under Settings, not with general settings.");
     }
   }
 }
