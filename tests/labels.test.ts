@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { printedHostname, validateSupportContact } from "../src/lib/labels";
+import { printedHostname, publicOrigin, qrPayload, validateSupportContact } from "../src/lib/labels";
+import { parseStockroomUrl } from "../src/lib/scan";
 import { ValidationError } from "../src/lib/validate";
 
 test("customer tags use the computer name without a DNS suffix or invented fallback", () => {
@@ -39,4 +40,26 @@ test("reject invalid, incomplete or overlong support contact updates before prin
   ]) {
     assert.throws(() => validateSupportContact(body), ValidationError);
   }
+});
+
+test("publicOrigin resolves configured URL or request headers for QR links", () => {
+  const h = (entries: Record<string, string>) => new Headers(entries);
+  assert.equal(publicOrigin(h({ host: "localhost:3000" }), "https://stockroom.systecitpros.com/labels"), "https://stockroom.systecitpros.com");
+  assert.equal(publicOrigin(h({ "x-forwarded-host": "stockroom.example.com", "x-forwarded-proto": "https" }), ""), "https://stockroom.example.com");
+  assert.equal(publicOrigin(h({ host: "localhost:3000" }), ""), "http://localhost:3000");
+  assert.equal(publicOrigin(h({ host: "bad host/path" }), ""), null);
+});
+
+test("qrPayload builds Stockroom item/device URLs and parseStockroomUrl reads them back", () => {
+  const deviceUrl = qrPayload("https://stockroom.systecitpros.com", "device", 42, "AT-00101");
+  assert.equal(deviceUrl, "https://stockroom.systecitpros.com/devices/42");
+  assert.deepEqual(parseStockroomUrl(deviceUrl), { kind: "device", id: 42 });
+
+  const itemUrl = qrPayload("http://localhost:3000", "item", 7, "SKU-7");
+  assert.equal(itemUrl, "http://localhost:3000/items/7");
+  assert.deepEqual(parseStockroomUrl(itemUrl), { kind: "item", id: 7 });
+
+  assert.equal(qrPayload(null, "device", 42, "AT-00101"), "AT-00101");
+  assert.equal(parseStockroomUrl("AT-00101"), null);
+  assert.equal(parseStockroomUrl("https://stockroom.systecitpros.com/settings"), null);
 });
