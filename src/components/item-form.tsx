@@ -99,7 +99,7 @@ export function ItemForm({
         <div>
           <label className="field-label" htmlFor="unit_cost">Unit cost (USD)</label>
           <input id="unit_cost" name="unit_cost" inputMode="decimal" className="input" defaultValue={item?.unit_cost ?? ""} placeholder="0.00" />
-          <p className="mt-1 text-xs text-slate-500">What you paid.</p>
+          <p className="mt-1 text-xs text-slate-500">What you paid. Stock in can update this when a later purchase costs something different.</p>
         </div>
         <div>
           <label className="field-label" htmlFor="customer_price">Customer price (USD)</label>

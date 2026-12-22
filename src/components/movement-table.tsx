@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatDateTime, signed } from "@/lib/format";
+import { formatDateTime, formatMoney, signed } from "@/lib/format";
 import type { MovementRow } from "@/lib/queries";
 import { MovementBadge } from "./movement-badge";
 import { EmptyState } from "./ui";
@@ -39,6 +39,7 @@ export function MovementTable({ rows, showItem = true }: { rows: MovementRow[]; 
               <td className="max-w-xs">
                 <div className="truncate">{m.reason || <span className="text-slate-400">—</span>}</div>
                 {m.reference && <div className="font-mono text-xs text-slate-500">{m.reference}</div>}
+                {m.unit_cost != null && <div className="text-xs text-slate-500">Paid {formatMoney(m.unit_cost)} each</div>}
               </td>
               <td className="text-slate-600">
                 {m.customer_id ? <Link href={`/customers/${m.customer_id}`} className="hover:text-indigo-600">{m.customer_name}</Link> : "—"}

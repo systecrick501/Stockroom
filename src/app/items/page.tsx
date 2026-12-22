@@ -74,6 +74,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
                   <th>Location</th>
                   <th className="text-right">Qty</th>
                   <th className="text-right">Reorder at</th>
+                  <th className="text-right">Unit cost</th>
                   <th className="text-right">Customer price</th>
                   <th className="text-right">Value at cost</th>
                   <th>Status</th>
@@ -90,6 +91,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
                     <td className="text-slate-600">{item.location ?? "—"}</td>
                     <td className="text-right font-semibold tabular-nums">{item.quantity}</td>
                     <td className="text-right tabular-nums text-slate-500">{item.reorder_threshold}</td>
+                    <td className="text-right tabular-nums text-slate-600">{formatMoney(item.unit_cost)}</td>
                     <td className="text-right tabular-nums text-slate-600">{formatMoney(item.customer_price)}</td>
                     <td className="text-right tabular-nums text-slate-600">{formatMoney(item.quantity * item.unit_cost)}</td>
                     <td><StockBadge quantity={item.quantity} threshold={item.reorder_threshold} /></td>

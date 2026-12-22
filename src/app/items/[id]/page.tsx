@@ -62,6 +62,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
             <div className="card p-4">
               <div className="text-xs text-slate-500">Stock value</div>
               <div className="mt-1 text-3xl font-semibold tabular-nums text-slate-600">{formatMoney(item.quantity * item.unit_cost)}</div>
+              <div className="mt-1 text-xs text-slate-500">{formatMoney(item.unit_cost)} each</div>
             </div>
             <div className="card p-4">
               <div className="text-xs text-slate-500">At customer price</div>
@@ -93,7 +94,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         <div>
           {canEdit && !item.archived ? (
             <Card title="Record stock movement" className="lg:sticky lg:top-6">
-              <MovementForm itemId={item.id} onHand={item.quantity} customers={customers} devices={devices} compact />
+              <MovementForm itemId={item.id} onHand={item.quantity} unitCost={item.unit_cost} customers={customers} devices={devices} compact />
             </Card>
           ) : (
             <Card title="Record stock movement">

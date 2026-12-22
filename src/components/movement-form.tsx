@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "./api";
+import { formatMoney } from "@/lib/format";
 
 type Customer = { id: number; name: string };
 type Device = { id: number; asset_tag: string; label: string; customer_id: number | null };
@@ -16,6 +17,7 @@ const TYPES = [
 export function MovementForm({
   itemId,
   onHand,
+  unitCost,
   customers,
   devices,
   compact = false,
@@ -23,6 +25,7 @@ export function MovementForm({
 }: {
   itemId: number;
   onHand: number;
+  unitCost: number;
   customers: Customer[];
   devices: Device[];
   compact?: boolean;
@@ -31,6 +34,7 @@ export function MovementForm({
   const router = useRouter();
   const [type, setType] = useState<"in" | "out" | "adjust">("out");
   const [quantity, setQuantity] = useState(type === "adjust" ? onHand : 1);
+  const [purchasePrice, setPurchasePrice] = useState(unitCost ? unitCost.toFixed(2) : "");
   const [reason, setReason] = useState("");
   const [reference, setReference] = useState("");
   const [customerId, setCustomerId] = useState("");
@@ -55,6 +59,7 @@ export function MovementForm({
         reference,
         customer_id: customerId,
         device_id: deviceId,
+        ...(type === "in" && purchasePrice !== "" ? { unit_cost: purchasePrice } : {}),
       });
       setDone(`Saved. ${res.quantity} now on hand.`);
       setReason("");
@@ -110,6 +115,23 @@ export function MovementForm({
           </div>
         </div>
       </div>
+
+      {type === "in" && (
+        <div>
+          <label className="field-label" htmlFor={`cost-${itemId}`}>Purchase price (USD)</label>
+          <input
+            id={`cost-${itemId}`}
+            inputMode="decimal"
+            className="input"
+            value={purchasePrice}
+            onChange={(e) => setPurchasePrice(e.target.value)}
+            placeholder="0.00"
+          />
+          <p className="mt-1 text-xs text-slate-500">
+            What you paid for this receipt. Current unit cost is {formatMoney(unitCost)}. A different price updates the average.
+          </p>
+        </div>
+      )}
 
       <div>
         <label className="field-label" htmlFor={`reason-${itemId}`}>Reason {type === "adjust" && <span className="text-rose-500">*</span>}</label>
