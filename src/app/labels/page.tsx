@@ -1,14 +1,15 @@
+import { headers } from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
 import { Card, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { codeSvg, getSupportContact, printedHostname, type SupportContact } from "@/lib/labels";
+import { codeSvg, getSupportContact, printedHostname, publicOrigin, qrPayload, type SupportContact } from "@/lib/labels";
 import systecLogo from "./systec-logo.png";
 
 type CustomerAsset = { id: number; hostname: string };
-type Label = { key: string; code: string; title: string; subtitle: string; caption: string; customerAsset?: CustomerAsset };
+type Label = { key: string; code: string; qrText: string; title: string; subtitle: string; caption: string; customerAsset?: CustomerAsset };
 
 function ids(value: string | string[] | undefined): number[] {
   return [value ?? ""]
@@ -51,11 +52,20 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
       : [],
   ]);
 
+  const origin = publicOrigin(await headers());
   const labels: Label[] = [
-    ...items.map((i) => ({ key: `i${i.id}`, code: i.barcode || i.sku, title: i.name, subtitle: i.sku, caption: i.location ?? "" })),
+    ...items.map((i) => ({
+      key: `i${i.id}`,
+      code: i.barcode || i.sku,
+      qrText: qrPayload(origin, "item", i.id, i.barcode || i.sku),
+      title: i.name,
+      subtitle: i.sku,
+      caption: i.location ?? "",
+    })),
     ...devices.map((d) => ({
       key: `d${d.id}`,
       code: d.asset_tag,
+      qrText: qrPayload(origin, "device", d.id, d.asset_tag),
       title: d.asset_tag,
       subtitle: [d.make, d.model].filter(Boolean).join(" "),
       customerAsset: d.customer_asset ? { id: d.id, hostname: d.hostname.trim() } : undefined,
@@ -85,7 +95,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
       <div className="no-print">
         <PageHeader
           title="Print labels"
-          description={`${labels.length} label${labels.length === 1 ? "" : "s"}. Scanning any of them opens the item or device on the Scan page.`}
+          description={`${labels.length} label${labels.length === 1 ? "" : "s"}. Scanning a QR code opens the item or device in Stockroom; barcodes also work on the Scan page.`}
           actions={<><Link href="/labels" className="btn-ghost">Choose others</Link><PrintButton /></>}
         />
         {contact && !contact.phone && !contact.address && (
@@ -115,7 +125,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
 
       <div className="label-grid grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {labels.map((l) => {
-          const qr = format !== "barcode" ? codeSvg(l.code, "qr") : null;
+          const qr = format !== "barcode" ? codeSvg(l.qrText, "qr") : null;
           const bar = format !== "qr" ? codeSvg(l.code, "barcode") : null;
           if (l.customerAsset && contact) {
             return (
