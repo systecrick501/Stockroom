@@ -229,7 +229,7 @@ export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
       const customerId = mappedCustomerId(scope, a.client_id);
       if (!customerId) continue;
       const customer = { id: customerId };
-      const tag = (a.inventory_number ?? "").trim();
+      const tag = (a.inventory_number ?? "").trim().toUpperCase();
       const fields = [
         a.id,
         customer?.id ?? null,
@@ -254,7 +254,7 @@ export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
       const matched = tag
         ? await one<{ id: number }>(
             `update devices set halo_asset_id = $1, customer_id = $2, halo_synced_at = now(), updated_at = now()
-             where asset_tag = $3 and halo_asset_id is null and (customer_id is null or customer_id = $2) returning id`,
+             where lower(asset_tag) = lower($3) and halo_asset_id is null and (customer_id is null or customer_id = $2) returning id`,
             [a.id, customer?.id ?? null, tag],
           )
         : null;
@@ -263,7 +263,7 @@ export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
         result.assetsUpdated++;
         continue;
       }
-      const assetTag = tag && !(await one("select 1 from devices where asset_tag = $1", [tag])) ? tag : `HALO-${a.id}`;
+      const assetTag = tag && !(await one("select 1 from devices where lower(asset_tag) = lower($1)", [tag])) ? tag : `HALO-${a.id}`;
       const created = await one<{ id: number }>(
         `insert into devices (asset_tag, customer_id, device_type, hostname, site, status, halo_asset_id, halo_synced_at)
          values ($1, $2, $3, $4, $5, $6, $7, now()) returning id`,
