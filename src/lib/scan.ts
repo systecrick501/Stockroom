@@ -40,3 +40,17 @@ export type AssetResults = {
 export function matchesCode(code: string, value: unknown): value is string {
   return typeof value === "string" && value.trim().toLowerCase() === code.toLowerCase();
 }
+
+/** Recognizes a Stockroom item or device URL scanned from a QR label. */
+export function parseStockroomUrl(code: string): { kind: "item" | "device"; id: number } | null {
+  if (!/^https?:\/\//i.test(code)) return null;
+  try {
+    const match = /^\/(items|devices)\/(\d+)\/?$/.exec(new URL(code).pathname);
+    if (!match) return null;
+    const id = Number(match[2]);
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    return { kind: match[1] === "items" ? "item" : "device", id };
+  } catch {
+    return null;
+  }
+}

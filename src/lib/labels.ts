@@ -34,14 +34,20 @@ export function validateSupportContact(body: Record<string, unknown>): SupportCo
   return { phone, address };
 }
 
-/** Renders a QR code or Code 128 barcode as an SVG string, or null when the text can't be encoded. */
-export function codeSvg(text: string, kind: "qr" | "barcode"): string | null {
+/** Fixed address for QR links from STOCKROOM_PUBLIC_URL, or null to use the address the browser is on. */
+export function configuredOrigin(value = process.env.STOCKROOM_PUBLIC_URL): string | null {
   try {
-    return bwipjs.toSVG(
-      kind === "qr"
-        ? { bcid: "qrcode", text, scale: 3, paddingwidth: 0, paddingheight: 0 }
-        : { bcid: "code128", text, scale: 2, height: 9, includetext: false, paddingwidth: 0, paddingheight: 0 },
-    );
+    const url = new URL(value?.trim() ?? "");
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Renders a Code 128 barcode as an SVG string, or null when the text can't be encoded. */
+export function barcodeSvg(text: string): string | null {
+  try {
+    return bwipjs.toSVG({ bcid: "code128", text, scale: 2, height: 9, includetext: false, paddingwidth: 0, paddingheight: 0 });
   } catch {
     return null;
   }
