@@ -44,9 +44,9 @@ export async function createItem(body: Body, viewer: Viewer) {
     );
     if (initial > 0) {
       await q(
-        `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, unit_cost, user_sub, user_name)
-         values ($1, 'in', $2, $2, 'Initial stock', $3, $4, $5)`,
-        [row.id, initial, f.unit_cost, viewer.sub, viewer.name],
+        `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, unit_cost, receipt_total, user_sub, user_name)
+         values ($1, 'in', $2, $2, 'Initial stock', $3, $4, $5, $6)`,
+        [row.id, initial, f.unit_cost, Math.round(f.unit_cost * initial * 100) / 100, viewer.sub, viewer.name],
       );
     }
     return { id: row.id };
@@ -87,12 +87,13 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
   const reference = text(body, "reference", { max: 100, label: "Reference" });
   const customerId = await optionalRef("customers", integer(body, "customer_id", { min: 1 }));
   const deviceId = await optionalRef("devices", integer(body, "device_id", { min: 1 }));
-  const purchasePrice = type === "in" && body.unit_cost !== undefined && body.unit_cost !== null && body.unit_cost !== ""
-    ? decimal(body, "unit_cost", "Purchase price")
-    : null;
   if (type !== "adjust" && quantity === 0) throw new ValidationError("Quantity must be at least 1");
   if (type === "adjust" && reason === "") throw new ValidationError("Adjustments need a reason");
   if (type === "out" && reason === "" && !customerId) throw new ValidationError("Say why stock is going out, or pick a customer");
+  const receiptTotal = type === "in" && body.receipt_total !== undefined && body.receipt_total !== null && body.receipt_total !== ""
+    ? decimal(body, "receipt_total", "Receipt total")
+    : null;
+  const purchasePrice = receiptTotal === null ? null : Math.round((receiptTotal / quantity) * 100) / 100;
 
   return transaction(async (q) => {
     const [item] = await q<{ quantity: number; unit_cost: number; sku: string; name: string }>(
@@ -105,17 +106,15 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
     const after = item.quantity + change;
     if (after < 0) throw new ValidationError(`Only ${item.quantity} on hand`);
     // Blend the receipt into unit cost so stock value stays quantity times what was paid.
-    const nextCost = purchasePrice === null
+    const nextCost = receiptTotal === null
       ? item.unit_cost
-      : after === 0
-        ? purchasePrice
-        : Math.round((((item.quantity * item.unit_cost) + (quantity * purchasePrice)) / after) * 100) / 100;
+      : Math.round((((item.quantity * item.unit_cost) + receiptTotal) / after) * 100) / 100;
     await q("update items set quantity = $2, unit_cost = $3, updated_at = now() where id = $1", [itemId, after, nextCost]);
     const [row] = await q<{ id: number }>(
       `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, reference, customer_id,
-                                    device_id, unit_cost, user_sub, user_name)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
-      [itemId, type, change, after, reason, reference, customerId, deviceId, purchasePrice, viewer.sub, viewer.name],
+                                    device_id, unit_cost, receipt_total, user_sub, user_name)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+      [itemId, type, change, after, reason, reference, customerId, deviceId, purchasePrice, receiptTotal, viewer.sub, viewer.name],
     );
     if (deviceId) {
       await q(

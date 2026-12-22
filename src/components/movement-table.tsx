@@ -39,7 +39,11 @@ export function MovementTable({ rows, showItem = true }: { rows: MovementRow[]; 
               <td className="max-w-xs">
                 <div className="truncate">{m.reason || <span className="text-slate-400">—</span>}</div>
                 {m.reference && <div className="font-mono text-xs text-slate-500">{m.reference}</div>}
-                {m.unit_cost != null && <div className="text-xs text-slate-500">Paid {formatMoney(m.unit_cost)} each</div>}
+                {m.receipt_total != null && m.unit_cost != null ? (
+                  <div className="text-xs text-slate-500">Receipt {formatMoney(m.receipt_total)} · {formatMoney(m.unit_cost)} each</div>
+                ) : m.unit_cost != null ? (
+                  <div className="text-xs text-slate-500">Paid {formatMoney(m.unit_cost)} each</div>
+                ) : null}
               </td>
               <td className="text-slate-600">
                 {m.customer_id ? <Link href={`/customers/${m.customer_id}`} className="hover:text-indigo-600">{m.customer_name}</Link> : "—"}

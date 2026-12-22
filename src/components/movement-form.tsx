@@ -34,7 +34,7 @@ export function MovementForm({
   const router = useRouter();
   const [type, setType] = useState<"in" | "out" | "adjust">("out");
   const [quantity, setQuantity] = useState(type === "adjust" ? onHand : 1);
-  const [purchasePrice, setPurchasePrice] = useState(unitCost ? unitCost.toFixed(2) : "");
+  const [receiptTotal, setReceiptTotal] = useState("");
   const [reason, setReason] = useState("");
   const [reference, setReference] = useState("");
   const [customerId, setCustomerId] = useState("");
@@ -44,6 +44,10 @@ export function MovementForm({
   const [done, setDone] = useState<string | null>(null);
 
   const after = type === "in" ? onHand + quantity : type === "out" ? onHand - quantity : quantity;
+  const receiptAmount = Number(String(receiptTotal).replace(/[$,]/g, "").trim());
+  const receiptEach = type === "in" && receiptTotal !== "" && quantity > 0 && Number.isFinite(receiptAmount)
+    ? Math.round((receiptAmount / quantity) * 100) / 100
+    : null;
   const visibleDevices = devices.filter((d) => !customerId || d.customer_id === Number(customerId));
 
   async function submit(e: React.FormEvent) {
@@ -59,11 +63,12 @@ export function MovementForm({
         reference,
         customer_id: customerId,
         device_id: deviceId,
-        ...(type === "in" && purchasePrice !== "" ? { unit_cost: purchasePrice } : {}),
+        ...(type === "in" && receiptTotal !== "" ? { receipt_total: receiptTotal } : {}),
       });
       setDone(`Saved. ${res.quantity} now on hand.`);
       setReason("");
       setReference("");
+      setReceiptTotal("");
       setQuantity(type === "adjust" ? res.quantity : 1);
       onDone?.(res.quantity);
       router.refresh();
@@ -118,17 +123,19 @@ export function MovementForm({
 
       {type === "in" && (
         <div>
-          <label className="field-label" htmlFor={`cost-${itemId}`}>Purchase price (USD)</label>
+          <label className="field-label" htmlFor={`cost-${itemId}`}>Receipt total (USD)</label>
           <input
             id={`cost-${itemId}`}
             inputMode="decimal"
             className="input"
-            value={purchasePrice}
-            onChange={(e) => setPurchasePrice(e.target.value)}
+            value={receiptTotal}
+            onChange={(e) => setReceiptTotal(e.target.value)}
             placeholder="0.00"
           />
           <p className="mt-1 text-xs text-slate-500">
-            What you paid for this receipt. Current unit cost is {formatMoney(unitCost)}. A different price updates the average.
+            {receiptEach == null
+              ? `Total paid for this receipt. It is divided by the quantity received. Current unit cost is ${formatMoney(unitCost)}.`
+              : `${formatMoney(receiptAmount)} for ${quantity} is ${formatMoney(receiptEach)} each. Current unit cost is ${formatMoney(unitCost)}.`}
           </p>
         </div>
       )}
