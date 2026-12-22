@@ -35,6 +35,7 @@ docker compose up --build
 The app listens on http://localhost:3000 and stores data in the `stockroom-pg` volume. The container runs
 `scripts/migrate.mjs` on start, then the Next.js standalone server. Change `POSTGRES_PASSWORD` before any
 shared deploy. Set `STOCKROOM_ENCRYPTION_KEY` in `.env` to connect Halo or NinjaOne from Settings.
+Label QR codes link to the address you print from; set `STOCKROOM_PUBLIC_URL` to fix it.
 
 **Sign-in:** Grok Build hosting injects a verified identity header; Stockroom never sees a password there.
 Local `npm run dev` simulates Dev Viewer. Self-hosted Docker has no Grok Build gate, so Compose sets

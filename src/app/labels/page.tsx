@@ -1,14 +1,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
+import { QrCode } from "@/components/qr-code";
 import { Card, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { codeSvg, getSupportContact, printedHostname, type SupportContact } from "@/lib/labels";
+import { barcodeSvg, configuredOrigin, getSupportContact, printedHostname, type SupportContact } from "@/lib/labels";
 import systecLogo from "./systec-logo.png";
 
 type CustomerAsset = { id: number; hostname: string };
-type Label = { key: string; code: string; title: string; subtitle: string; caption: string; customerAsset?: CustomerAsset };
+type Label = { key: string; code: string; path: string; title: string; subtitle: string; caption: string; customerAsset?: CustomerAsset };
 
 function ids(value: string | string[] | undefined): number[] {
   return [value ?? ""]
@@ -51,11 +52,20 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
       : [],
   ]);
 
+  const origin = configuredOrigin();
   const labels: Label[] = [
-    ...items.map((i) => ({ key: `i${i.id}`, code: i.barcode || i.sku, title: i.name, subtitle: i.sku, caption: i.location ?? "" })),
+    ...items.map((i) => ({
+      key: `i${i.id}`,
+      code: i.barcode || i.sku,
+      path: `/items/${i.id}`,
+      title: i.name,
+      subtitle: i.sku,
+      caption: i.location ?? "",
+    })),
     ...devices.map((d) => ({
       key: `d${d.id}`,
       code: d.asset_tag,
+      path: `/devices/${d.id}`,
       title: d.asset_tag,
       subtitle: [d.make, d.model].filter(Boolean).join(" "),
       customerAsset: d.customer_asset ? { id: d.id, hostname: d.hostname.trim() } : undefined,
@@ -85,7 +95,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
       <div className="no-print">
         <PageHeader
           title="Print labels"
-          description={`${labels.length} label${labels.length === 1 ? "" : "s"}. Scanning any of them opens the item or device on the Scan page.`}
+          description={`${labels.length} label${labels.length === 1 ? "" : "s"}. Scanning a QR code opens the item or device in Stockroom; barcodes also work on the Scan page.`}
           actions={<><Link href="/labels" className="btn-ghost">Choose others</Link><PrintButton /></>}
         />
         {contact && !contact.phone && !contact.address && (
@@ -115,17 +125,17 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
 
       <div className="label-grid grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {labels.map((l) => {
-          const qr = format !== "barcode" ? codeSvg(l.code, "qr") : null;
-          const bar = format !== "qr" ? codeSvg(l.code, "barcode") : null;
+          const qr = format !== "barcode";
+          const bar = format !== "qr" ? barcodeSvg(l.code) : null;
           if (l.customerAsset && contact) {
             return (
               <CustomerTag key={l.key} code={l.code} asset={l.customerAsset} canEdit={can(viewer, "manage_assets")}
-                qr={qr} bar={bar} contact={contact} layout={layout} />
+                path={qr ? l.path : null} origin={origin} bar={bar} contact={contact} layout={layout} />
             );
           }
           return (
             <div key={l.key} className="label flex items-center gap-3 overflow-hidden rounded-lg border border-dashed border-slate-300 bg-white p-2.5 break-inside-avoid print:gap-2 print:border-transparent print:p-1.5">
-              {qr && <div className="size-[0.8in] shrink-0 print:size-[0.65in] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />}
+              {qr && <QrCode path={l.path} origin={origin} className="size-[0.8in] shrink-0 print:size-[0.65in] [&>svg]:size-full" />}
               <div className="min-w-0 flex-1 print:leading-tight">
                 <div className="line-clamp-2 text-[11px] leading-tight font-semibold text-slate-900 print:text-[10px]">{l.title}</div>
                 <div className="line-clamp-2 font-mono text-[9px] text-slate-600">{l.subtitle}</div>
@@ -141,11 +151,12 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
   );
 }
 
-function CustomerTag({ code, asset, canEdit, qr, bar, contact, layout }: {
+function CustomerTag({ code, asset, canEdit, path, origin, bar, contact, layout }: {
   code: string;
   asset: CustomerAsset;
   canEdit: boolean;
-  qr: string | null;
+  path: string | null;
+  origin: string | null;
   bar: string | null;
   contact: SupportContact;
   layout: keyof typeof PRINT_CSS;
@@ -163,7 +174,7 @@ function CustomerTag({ code, asset, canEdit, qr, bar, contact, layout }: {
           <div className="max-w-full font-[Arial,sans-serif] text-[8.5px] [overflow-wrap:anywhere]">{contact.address}</div>
         )}
       </div>
-      <div className={`flex min-w-0 max-w-[0.9in] flex-col items-center gap-0.5 ${qr && bar ? "row-span-2" : ""}`}>
+      <div className={`flex min-w-0 max-w-[0.9in] flex-col items-center gap-0.5 ${path && bar ? "row-span-2" : ""}`}>
         <span className={`font-mono font-bold break-all ${code.length > 10 ? "text-[8px]" : "text-[12px]"}`}>{code}</span>
         {name ? (
           <div title={asset.hostname} className="max-w-full font-mono text-[9px] font-semibold break-all">
@@ -174,10 +185,10 @@ function CustomerTag({ code, asset, canEdit, qr, bar, contact, layout }: {
             Add computer name
           </Link>
         )}
-        {qr && <div className="mt-0.5 size-[0.54in] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />}
+        {path && <QrCode path={path} origin={origin} className="mt-0.5 size-[0.54in] [&>svg]:size-full" />}
       </div>
       {bar && (
-        <div className={`h-[0.25in] [contain:inline-size] [&>svg]:size-full ${qr ? "" : "col-span-2"}`} dangerouslySetInnerHTML={{ __html: bar }} />
+        <div className={`h-[0.25in] [contain:inline-size] [&>svg]:size-full ${path ? "" : "col-span-2"}`} dangerouslySetInnerHTML={{ __html: bar }} />
       )}
     </div>
   );

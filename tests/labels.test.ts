@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { printedHostname, validateSupportContact } from "../src/lib/labels";
+import { parseStockroomUrl } from "../src/lib/scan";
+import { configuredOrigin, printedHostname, validateSupportContact } from "../src/lib/labels";
+import { computeNextAssetTag } from "../src/lib/queries";
 import { ValidationError } from "../src/lib/validate";
 
 test("customer tags use the computer name without a DNS suffix or invented fallback", () => {
@@ -39,4 +41,25 @@ test("reject invalid, incomplete or overlong support contact updates before prin
   ]) {
     assert.throws(() => validateSupportContact(body), ValidationError);
   }
+});
+
+test("STOCKROOM_PUBLIC_URL fixes the QR address, and anything else leaves it to the browser", () => {
+  assert.equal(configuredOrigin("https://stockroom.example.com/labels"), "https://stockroom.example.com");
+  for (const value of ["", "stockroom", "javascript:alert(1)"]) assert.equal(configuredOrigin(value), null);
+});
+
+test("scanned Stockroom links resolve to an item or device", () => {
+  assert.deepEqual(parseStockroomUrl("https://stockroom.example.com/devices/42"), { kind: "device", id: 42 });
+  assert.deepEqual(parseStockroomUrl("http://localhost:3000/items/7"), { kind: "item", id: 7 });
+  assert.equal(parseStockroomUrl("AT-00101"), null);
+  assert.equal(parseStockroomUrl("https://stockroom.example.com/settings"), null);
+});
+
+test("computeNextAssetTag keeps the highest sequence across prefix changes and ignores Halo fallback IDs", () => {
+  assert.equal(computeNextAssetTag("AT-", []), "AT-00101");
+  assert.equal(computeNextAssetTag("ST-", ["AT-00101", "AT-00115"]), "ST-00116");
+  assert.equal(computeNextAssetTag("AT-", ["AT-00101", "ST-00116", "ST-00120"]), "AT-00121");
+  assert.equal(computeNextAssetTag("AT-", ["at-00130", "HALO-99999", "DELL-2026"]), "AT-00131");
+  assert.equal(computeNextAssetTag("AT-", ["AT-00101", "SN1234567"]), "AT-00102");
+  assert.equal(computeNextAssetTag("AT-", ["AT-200"]), "AT-00201");
 });

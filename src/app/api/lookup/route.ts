@@ -9,12 +9,34 @@ import { assetTagField, lookupNinjaDevice, ninjaStatus } from "@/lib/ninja";
 import { CatalogError, lookupProduct } from "@/lib/product";
 import { PERMISSION_MESSAGES } from "@/lib/roles";
 import { route } from "@/lib/route";
-import { barcodeVariants } from "@/lib/scan";
+import { barcodeVariants, parseStockroomUrl } from "@/lib/scan";
 import { oneOf, text, ValidationError } from "@/lib/validate";
 
 export const GET = route("view", async ({ request }) => {
   const code = (new URL(request.url).searchParams.get("code") ?? "").trim().slice(0, 200);
   if (!code) return { items: [], devices: [] };
+  const target = parseStockroomUrl(code);
+  if (target?.kind === "item") {
+    const items = await sql(
+      `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.barcode, l.name as location
+       from items i left join locations l on l.id = i.location_id
+       where not i.archived and i.id = $1
+       limit 1`,
+      [target.id],
+    );
+    return { items, devices: [] };
+  }
+  if (target?.kind === "device") {
+    const devices = await sql(
+      `select d.id, d.asset_tag, d.make, d.model, d.serial_number, d.status, c.name as customer_name,
+              d.halo_asset_id, d.ninja_device_id
+       from devices d left join customers c on c.id = d.customer_id
+       where d.id = $1
+       limit 1`,
+      [target.id],
+    );
+    return { items: [], devices };
+  }
   const items = await sql(
     `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.barcode, l.name as location
      from items i left join locations l on l.id = i.location_id
