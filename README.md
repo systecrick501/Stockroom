@@ -34,7 +34,7 @@ docker compose up --build
 
 The app listens on http://localhost:3000 and stores data in the `stockroom-pg` volume. The container runs
 `scripts/migrate.mjs` on start, then the Next.js standalone server. Change `POSTGRES_PASSWORD` before any
-shared deploy. Halo and NinjaOne stay optional: put their env vars in `.env` if you want those lookups.
+shared deploy. Set `STOCKROOM_ENCRYPTION_KEY` in `.env` to connect Halo or NinjaOne from Settings.
 
 **Sign-in:** Grok Build hosting injects a verified identity header; Stockroom never sees a password there.
 Local `npm run dev` simulates Dev Viewer. Self-hosted Docker has no Grok Build gate, so Compose sets
@@ -93,22 +93,27 @@ Staff and admins can explicitly request a second lookup from Scan. `POST /api/lo
   to save. No prices are imported. Manual entry stays available on a miss, quota limit or outage.
 - **Search HaloPSA** checks the first 100 asset search results for an exact inventory number, serial
   or key-field match. Which serial fields Halo returns depends on the asset type and application access.
-- **Search NinjaOne** checks hardware serial numbers and the configured tag field using the computer-systems
-  and custom-fields reports, requesting at most 5,000 rows per report and excluding secure values.
+- **Search NinjaOne** checks hardware serial numbers using the computer-systems report, requesting at most
+  5,000 rows.
   Incomplete results show a warning. Each device lookup shows up to ten exact matches and links back
   to local devices by provider ID. These searches never write to either service.
 
 ## Device integrations
 
-Both are optional and start **disabled**. An admin switches each one to **read-only** under Settings
-before test, sync or scan lookup can run. NinjaOne asset-tag writes need a separate opt-in after
-read-only is on. Without credentials the app still works; Settings shows whether each secret name is set.
+Both are optional, read-only, and connected by an admin under **Settings**:
 
-Jake enters Halo and NinjaOne credentials himself in the secure App Secrets form
-([Apps → App Secrets](https://cursor.com/t/29959337/dashboard/apps/security/secrets)). Stockroom never
-stores those values in the database, never logs them, and never reads them back into Settings. This
-agent never receives the values. Local preview cannot see published app secrets, so local stays
-unconfigured unless the same names exist in the local environment outside the app.
+1. Enter the instance URL, client ID and client secret, then **Connect**. Stockroom checks them with the
+   provider before saving and turns on read-only access.
+2. **Choose organizations / clients** and pick a Stockroom customer for each one you want, or create one.
+   Everything else stays *Not connected* and is never saved or shown in scan lookups.
+3. **Sync** when ready. **Pause** stops all calls; **Disconnect** deletes the saved credentials.
+
+The client secret is stored as AES-256-GCM ciphertext and is never sent back to the browser. The key comes from
+`STOCKROOM_ENCRYPTION_KEY` (32+ characters, `openssl rand -hex 32`), which production needs before it will save a
+connection. Local `npm run dev` generates one in the git-ignored `.stockroom-key`. Losing or changing the key means
+reconnecting. Pointing a connection at a different instance clears its company and device links.
+
+The environment variables below still work and take precedence over a connection saved in Settings.
 
 ### HaloPSA (`src/lib/halo.ts`)
 
@@ -118,9 +123,8 @@ unconfigured unless the same names exist in the local environment outside the ap
 | `HALO_CLIENT_ID` / `HALO_CLIENT_SECRET` | From an API application using "Client ID and Secret (Services)" |
 | `HALO_TENANT` | Tenant name (Halo-hosted instances) |
 
-OAuth client credentials against `{HALO_BASE_URL}/auth/token?tenant=…` (scope `all`). Admins map Stockroom
-customers to Halo clients under **Settings → Company mappings** by name and ID. Halo is opted in per customer
-and starts unmapped. When Halo is read-only, sync, scan lookup and updates run only for enabled mappings
+OAuth client credentials against `{HALO_BASE_URL}/auth/token?tenant=…` (scope `all`; grant the application
+only `read:customers` and `read:assets`). When Halo is read-only, sync, scan lookup and updates run only for enabled mappings
 with a unique ID; missing or ambiguous IDs fail closed. Unmapped Halo clients and assets are not imported.
 Halo's `key_field` is stored as the device hostname. Halo has no write path in Stockroom.
 
@@ -131,13 +135,13 @@ Halo's `key_field` is stored as the device hostname. Halo has no write path in S
 | `NINJA_BASE_URL` | Instance URL or region: `app.ninjarmm.com` (US), `us2`, `eu`, `ca`, `oc` |
 | `NINJA_CLIENT_ID` / `NINJA_CLIENT_SECRET` | From an "API Services (machine-to-machine)" client app |
 
-OAuth client credentials against `{base}/ws/oauth/token` with scopes `monitoring management`. NinjaOne mappings
-are independent of Halo and also start unmapped. When NinjaOne is read-only, sync and lookup run only for
-enabled mappings with a unique organization ID. Unmapped organizations and devices are not imported. Devices
-still match by NinjaOne ID, then serial number, then hostname. New in-scope devices get the next asset tag.
-Write-back uses `PATCH /v2/device/{id}/custom-fields` and the custom field named in Settings (default `assetTag`),
-and only after an admin opts in to NinjaOne writes.
+OAuth client credentials against `{base}/ws/oauth/token` with the `monitoring` scope only. Sync and lookup cover
+connected organizations; other organizations and devices are not imported. Devices match by NinjaOne ID, then serial
+number, then hostname. New devices get the next asset tag. A linked device keeps its Stockroom customer while on loan.
 
-NinjaOne setup: Administration → Apps → API → Client App IDs → Add (platform *API Services*, scopes *Monitoring* and
-*Management*, grant type *Client Credentials*). Then Administration → Devices → Global Custom Fields → add a **Text**
-field whose API name matches the Settings value, with API permission **Read/Write**.
+NinjaOne setup: Administration → Apps → API → Client App IDs → Add (platform *API Services*, scope *Monitoring*,
+grant type *Client Credentials*).
+
+Asset tag write-back to a NinjaOne custom field is on hold: `NINJA_WRITES_AVAILABLE` in `src/lib/integration-mode.ts`
+is `false`, which blocks the opt-in, the write calls and the management scope. Turning it on also needs the
+*Management* scope and a **Text** device custom field with API permission **Read/Write**.

@@ -1,4 +1,6 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { loadCredential } from "./credentials";
 import { one, sql } from "./db";
 import { IntegrationError, requireHaloRead } from "./integrations";
 import { MappingError, mappedCustomerId } from "./mapping-rules";
@@ -8,7 +10,7 @@ import { matchesCode, type AssetResults } from "./scan";
 /**
  * HaloPSA REST API client (OAuth2 client credentials).
  *
- * Env:
+ * An admin connects it in Settings, which stores the secret encrypted. These server variables override that:
  *   HALO_BASE_URL       e.g. https://yourcompany.halopsa.com (the "Resource Server" URL in Halo)
  *   HALO_CLIENT_ID      API application client ID (Configuration > Integrations > HaloPSA API)
  *   HALO_CLIENT_SECRET  API application client secret
@@ -20,20 +22,15 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
 const TIMEOUT_MS = 20_000;
 
-type HaloConfig = { baseUrl: string; clientId: string; clientSecret: string; tenant: string };
+export type HaloConfig = { baseUrl: string; clientId: string; clientSecret: string; tenant: string };
 
-export type HaloStatus = {
-  configured: boolean;
-  missing: string[];
-  host: string | null;
-  tenantSet: boolean;
-};
+export type HaloStatus = { configured: boolean; host: string | null; source: "server" | "app" | null };
 
 function env(name: string): string {
   return process.env[name]?.trim() ?? "";
 }
 
-function readConfig(): HaloConfig | null {
+function serverConfig(): HaloConfig | null {
   if (REQUIRED.some((n) => env(n) === "")) return null;
   return {
     baseUrl: env("HALO_BASE_URL").replace(/\/+$/, "").replace(/\/api$/i, ""),
@@ -43,24 +40,26 @@ function readConfig(): HaloConfig | null {
   };
 }
 
-export function haloStatus(): HaloStatus {
-  const missing = REQUIRED.filter((n) => env(n) === "");
+export async function haloStatus(): Promise<HaloStatus> {
+  const server = serverConfig();
+  const config = server ?? (await loadCredential("halo"));
   let host: string | null = null;
   try {
-    if (env("HALO_BASE_URL")) host = new URL(env("HALO_BASE_URL")).host;
+    if (config) host = new URL(config.baseUrl).host;
   } catch {
     host = null;
   }
-  return { configured: missing.length === 0, missing, host, tenantSet: env("HALO_TENANT") !== "" };
+  return { configured: config !== null, host, source: server ? "server" : config ? "app" : null };
 }
 
 export class HaloError extends Error {}
 
-const tokenCache = globalThis as unknown as { haloToken?: { value: string; expiresAt: number } };
+const tokenCache = globalThis as unknown as { haloToken?: { key: string; value: string; expiresAt: number } };
 
 async function getToken(config: HaloConfig): Promise<string> {
   const cached = tokenCache.haloToken;
-  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.value;
+  const key = createHash("sha256").update(JSON.stringify(config)).digest("hex");
+  if (cached?.key === key && cached.expiresAt > Date.now() + 60_000) return cached.value;
   const url = new URL(`${config.baseUrl}/auth/token`);
   if (config.tenant) url.searchParams.set("tenant", config.tenant);
   const res = await fetch(url, {
@@ -72,6 +71,7 @@ async function getToken(config: HaloConfig): Promise<string> {
       client_secret: config.clientSecret,
       scope: "all",
     }),
+    redirect: "error",
     signal: AbortSignal.timeout(TIMEOUT_MS),
     cache: "no-store",
   }).catch((e: unknown) => {
@@ -80,7 +80,7 @@ async function getToken(config: HaloConfig): Promise<string> {
   if (!res.ok) throw new HaloError(`Halo auth failed with HTTP ${res.status}. Check the client ID, secret and tenant.`);
   const body = (await res.json()) as { access_token?: string; expires_in?: number };
   if (!body.access_token) throw new HaloError("Halo auth response had no access token");
-  tokenCache.haloToken = { value: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 };
+  tokenCache.haloToken = { key, value: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 };
   return body.access_token;
 }
 
@@ -133,8 +133,8 @@ export type HaloAsset = {
   inactive?: boolean;
 };
 
-function requireConfig(): HaloConfig {
-  const config = readConfig();
+async function requireConfig(): Promise<HaloConfig> {
+  const config = serverConfig() ?? (await loadCredential("halo"));
   if (!config) throw new HaloError("Halo is not configured");
   return config;
 }
@@ -143,7 +143,7 @@ function requireConfig(): HaloConfig {
 export async function lookupHaloAsset(code: string, scope?: Map<number, number>): Promise<AssetResults> {
   if (!scope) await requireHaloRead();
   scope ??= await requireProviderScope("halo");
-  const data = await haloGet<{ assets: HaloAsset[]; record_count?: number }>(requireConfig(), "Asset", {
+  const data = await haloGet<{ assets: HaloAsset[]; record_count?: number }>(await requireConfig(), "Asset", {
     search: code,
     includeassetfields: "true",
     includeinactive: "true",
@@ -176,15 +176,15 @@ export async function lookupHaloAsset(code: string, scope?: Map<number, number>)
   };
 }
 
+/** Signs in and lists clients. Pass a config to check credentials before they are saved. */
+export async function listHaloCompanies(config?: HaloConfig): Promise<{ id: number; name: string }[]> {
+  if (!config) await requireHaloRead();
+  const clients = await listAll<HaloClient>(config ?? (await requireConfig()), "Client", "clients", { includeinactive: "false" });
+  return clients.map(({ id, name }) => ({ id, name }));
+}
+
 export async function testHaloConnection(): Promise<{ ok: true; clientCount: number }> {
-  await requireHaloRead();
-  const config = requireConfig();
-  const data = await haloGet<{ record_count?: number }>(config, "Client", {
-    pageinate: "true",
-    page_size: "1",
-    page_no: "1",
-  });
-  return { ok: true, clientCount: Number(data.record_count ?? 0) };
+  return { ok: true, clientCount: (await listHaloCompanies()).length };
 }
 
 export type SyncResult = {
@@ -197,7 +197,7 @@ export type SyncResult = {
 /** Syncs only Halo clients and assets whose company is an enabled mapping. Never imports unmapped companies. */
 export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
   await requireHaloRead();
-  const config = requireConfig();
+  const config = await requireConfig();
   const scope = await requireProviderScope("halo");
   const running = await one(
     "select id from halo_sync_runs where status = 'running' and started_at > now() - interval '10 minutes'",
@@ -239,12 +239,12 @@ export async function syncFromHalo(triggeredBy: string): Promise<SyncResult> {
         a.inactive ? "retired" : null,
       ];
       const linked = await one<{ id: number }>(
-        `update devices set customer_id = $2,
+        `update devices set customer_id = coalesce(customer_id, $2),
            device_type = case when $3 = '' then device_type else $3 end,
            hostname = case when $4 = '' then hostname else $4 end,
            site = case when $5 = '' then site else $5 end,
            status = coalesce($6, status), halo_synced_at = now(), updated_at = now()
-         where halo_asset_id = $1 and (customer_id is null or customer_id = $2) returning id`,
+         where halo_asset_id = $1 returning id`,
         fields,
       );
       if (linked) {

@@ -1,6 +1,7 @@
 import "server-only";
 import { one, sql } from "./db";
 import {
+  NINJA_WRITES_AVAILABLE,
   ninjaWriteAllowed,
   parseMode,
   parseWriteOptIn,
@@ -28,7 +29,7 @@ export async function getIntegrationSettings(): Promise<IntegrationSettings> {
   return {
     haloMode: parseMode(haloMode),
     ninjaMode: parseMode(ninjaMode),
-    ninjaWriteEnabled: parseWriteOptIn(ninjaWrite),
+    ninjaWriteEnabled: NINJA_WRITES_AVAILABLE && parseWriteOptIn(ninjaWrite),
   };
 }
 
@@ -37,6 +38,9 @@ export async function saveIntegrationSettings(input: {
   ninjaMode?: IntegrationMode;
   ninjaWriteEnabled?: boolean;
 }) {
+  if (input.ninjaWriteEnabled && !NINJA_WRITES_AVAILABLE) {
+    throw new IntegrationError("NinjaOne is read-only in this version.");
+  }
   const current = await getIntegrationSettings();
   const next = {
     haloMode: input.haloMode ?? current.haloMode,
