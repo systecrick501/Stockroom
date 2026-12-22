@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { modeAllowsRead, ninjaWriteAllowed, parseMode, parseWriteOptIn } from "../src/lib/integration-mode";
+import { modeAllowsRead, NINJA_WRITES_AVAILABLE, ninjaWriteAllowed, parseMode, parseWriteOptIn } from "../src/lib/integration-mode";
 
 test("integrations default to disabled and writes stay off unless separately opted in", () => {
   assert.equal(parseMode(undefined), "disabled");
@@ -16,19 +16,20 @@ test("integrations default to disabled and writes stay off unless separately opt
   assert.equal(ninjaWriteAllowed("read_only", true), true);
 });
 
-test("settings reject credential fields and never persist or echo secret values", async () => {
+test("NinjaOne stays read-only: no write opt-in, and no management scope on tokens", async () => {
+  assert.equal(NINJA_WRITES_AVAILABLE, false);
+  const ninja = await readFile("src/lib/ninja.ts", "utf8");
+  assert.match(ninja, /NINJA_WRITES_AVAILABLE \? "monitoring management" : "monitoring"/);
+});
+
+test("general settings reject credentials, and no client component receives a secret", async () => {
   const settings = await readFile("src/app/api/settings/route.ts", "utf8");
-  const page = await readFile("src/app/settings/page.tsx", "utf8");
-  const forms = await readFile("src/components/settings-forms.tsx", "utf8");
-  assert.match(settings, /API credentials are entered in App Secrets/);
-  assert.match(settings, /rejectSecrets/);
-  assert.doesNotMatch(settings, /save\("HALO_CLIENT_SECRET"/);
-  assert.doesNotMatch(page, /HALO_CLIENT_SECRET.*=/);
-  assert.doesNotMatch(forms, /type="password"/);
-  assert.doesNotMatch(forms, /client_secret/);
-  for (const file of ["src/lib/halo.ts", "src/lib/ninja.ts", "src/lib/integrations.ts"]) {
-    const source = await readFile(file, "utf8");
-    assert.doesNotMatch(source, /console\.(log|info|debug|error)\([^)]*SECRET/);
-    assert.doesNotMatch(source, /insert into app_settings[\s\S]*SECRET/);
+  assert.match(settings, /rejectSecrets\(body\)/);
+  const credentials = await readFile("src/lib/credentials.ts", "utf8");
+  const shown = credentials.match(/export type SavedConnection = .*/)?.[0] ?? "";
+  assert.match(shown, /hasSecret: boolean/);
+  assert.doesNotMatch(shown, /clientSecret/);
+  for (const file of ["src/lib/halo.ts", "src/lib/ninja.ts", "src/lib/credentials.ts"]) {
+    assert.doesNotMatch(await readFile(file, "utf8"), /console\./);
   }
 });

@@ -3,6 +3,7 @@
 .next
 .next-prod
 .pglite
+.stockroom-key
 node_modules
 npm-debug.log*
 coverage

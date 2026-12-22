@@ -1,5 +1,5 @@
 import "server-only";
-import { one, sql, transaction } from "./db";
+import { sql, transaction } from "./db";
 import {
   MappingError,
   requireMappedIds,
@@ -11,6 +11,12 @@ import { integer, text, ValidationError } from "./validate";
 export type MappingRow = CompanyMapping & {
   customerName: string;
 };
+
+export function providerParam(params: Record<string, string>): MappingProvider {
+  const { provider } = params;
+  if (provider !== "halo" && provider !== "ninja") throw new ValidationError("Provider must be HaloPSA or NinjaOne");
+  return provider;
+}
 
 export async function listMappings(): Promise<MappingRow[]> {
   const rows = await sql<{
@@ -59,54 +65,52 @@ export async function requireProviderScope(provider: MappingProvider): Promise<M
   }
 }
 
-export async function saveMapping(body: Record<string, unknown>) {
-  const customerId = integer(body, "customer_id", { required: true, min: 1, label: "Customer" })!;
-  const provider = text(body, "provider", { required: true, label: "Provider" });
-  if (provider !== "halo" && provider !== "ninja") throw new ValidationError("Provider must be Halo or NinjaOne");
+/**
+ * Connects one remote company to a Stockroom customer, creating the customer when asked, or disconnects it.
+ * Only connected companies are ever synced or searched.
+ */
+export async function connectCompany(provider: MappingProvider, body: Record<string, unknown>) {
+  const remoteId = integer(body, "remote_id", { required: true, min: 1, label: "Company ID" })!;
   const remoteName = text(body, "remote_name", { max: 200, label: "Company name" });
-  const remoteId = integer(body, "remote_id", { min: 1, label: "Company ID" });
-  const enabled = body.enabled === true || body.enabled === "true" || body.enabled === "on";
-  if (!(await one("select 1 from customers where id = $1", [customerId]))) {
-    throw new ValidationError("Unknown customer");
-  }
-  if (enabled && !remoteId) throw new ValidationError("An enabled mapping needs a company ID.");
-  if (!remoteId && !remoteName && !enabled) {
-    await sql("delete from company_mappings where customer_id = $1 and provider = $2", [customerId, provider]);
-    await syncCustomerRemoteId(customerId, provider, null);
-    return { customer_id: customerId, provider, remote_id: null, remote_name: "", enabled: false };
-  }
-  if (remoteId) {
-    const taken = await one<{ customer_id: number }>(
-      "select customer_id from company_mappings where provider = $1 and remote_id = $2 and customer_id <> $3",
-      [provider, remoteId, customerId],
-    );
-    if (taken) throw new ValidationError("That company ID is already mapped to another customer.");
-  }
-  if (remoteName) {
-    const taken = await one<{ customer_id: number }>(
-      "select customer_id from company_mappings where provider = $1 and lower(remote_name) = lower($2) and customer_id <> $3",
-      [provider, remoteName, customerId],
-    );
-    if (taken) throw new ValidationError("That company name is already mapped to another customer.");
-  }
-  await transaction(async (q) => {
-    await q(
-      `insert into company_mappings (customer_id, provider, remote_id, remote_name, enabled, updated_at)
-       values ($1, $2, $3, $4, $5, now())
-       on conflict (customer_id, provider) do update
-         set remote_id = excluded.remote_id, remote_name = excluded.remote_name,
-             enabled = excluded.enabled, updated_at = now()`,
-      [customerId, provider, remoteId, remoteName, enabled],
-    );
-  });
-  await syncCustomerRemoteId(customerId, provider, enabled ? remoteId : null);
-  return { customer_id: customerId, provider, remote_id: remoteId, remote_name: remoteName, enabled };
-}
+  const create = body.create === true;
+  const customerId = create ? null : integer(body, "customer_id", { min: 1, label: "Customer" });
+  if (create && !remoteName) throw new ValidationError("Company name is required");
+  const column = provider === "halo" ? "halo_client_id" : "ninja_org_id";
+  const deviceColumn = provider === "halo" ? "halo_asset_id" : "ninja_device_id";
 
-async function syncCustomerRemoteId(customerId: number, provider: MappingProvider, remoteId: number | null) {
-  if (provider === "halo") {
-    await sql("update customers set halo_client_id = $2, updated_at = now() where id = $1", [customerId, remoteId]);
-  } else {
-    await sql("update customers set ninja_org_id = $2, updated_at = now() where id = $1", [customerId, remoteId]);
-  }
+  return transaction(async (q) => {
+    const [previous] = await q<{ customer_id: number }>(
+      "delete from company_mappings where provider = $1 and remote_id = $2 returning customer_id",
+      [provider, remoteId],
+    );
+    await q(`update customers set ${column} = null, updated_at = now() where ${column} = $1`, [remoteId]);
+    if (!create && customerId === null) return { remote_id: remoteId, customer_id: null };
+
+    let target = customerId;
+    if (create) {
+      [{ id: target }] = await q<{ id: number }>("insert into customers (name) values ($1) returning id", [remoteName]);
+    } else {
+      const [customer] = await q<{ name: string }>("select name from customers where id = $1 for update", [customerId]);
+      if (!customer) throw new ValidationError("Unknown customer");
+      const [taken] = await q<{ remote_name: string; remote_id: number }>(
+        "select remote_name, remote_id from company_mappings where provider = $1 and customer_id = $2",
+        [provider, customerId],
+      );
+      if (taken) {
+        throw new ValidationError(`${customer.name} is already connected to ${taken.remote_name || `#${taken.remote_id}`}.`);
+      }
+    }
+    await q(
+      `insert into company_mappings (customer_id, provider, remote_id, remote_name, enabled) values ($1, $2, $3, $4, true)`,
+      [target, provider, remoteId, remoteName],
+    );
+    await q(`update customers set ${column} = $2, updated_at = now() where id = $1`, [target, remoteId]);
+    if (previous && previous.customer_id !== target) {
+      await q(
+        `update devices set customer_id = $2, updated_at = now() where customer_id = $1 and ${deviceColumn} is not null`,
+        [previous.customer_id, target],
+      );
+    }
+    return { remote_id: remoteId, customer_id: target };
+  });
 }
