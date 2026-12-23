@@ -61,7 +61,8 @@ export async function POST(request: Request) {
     if (existing[0]) {
       const updated = await q<{ id: number; email: string; name: string }>(
         `update app_users
-         set name = $2, role = 'admin', active = true, password_hash = $3, last_seen_at = now()
+         set name = $2, role = 'admin', active = true, password_hash = $3,
+             must_change_password = false, last_seen_at = now()
          where id = $1
          returning id, email, name`,
         [existing[0].id, displayName, passwordHash],
@@ -69,8 +70,8 @@ export async function POST(request: Request) {
       return updated[0] ?? null;
     }
     const inserted = await q<{ id: number; email: string; name: string }>(
-      `insert into app_users (sub, email, name, kind, role, active, password_hash)
-       values ($1, $2, $3, 'person', 'admin', true, $4)
+      `insert into app_users (sub, email, name, kind, role, active, password_hash, must_change_password)
+       values ($1, $2, $3, 'person', 'admin', true, $4, false)
        returning id, email, name`,
       [`local:${randomUUID()}`, email, displayName, passwordHash],
     );

@@ -65,6 +65,14 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
                 ? { id: session.loaner_device_id, asset_tag: session.loaner_asset_tag, label: session.loaner_label }
                 : null
             }
+            photoDevices={[
+              ...(session.device_id && session.asset_tag
+                ? [{ id: session.device_id, asset_tag: session.asset_tag, label: null }]
+                : []),
+              ...(session.loaner_device_id && session.loaner_asset_tag && session.loaner_device_id !== session.device_id
+                ? [{ id: session.loaner_device_id, asset_tag: session.loaner_asset_tag, label: session.loaner_label }]
+                : []),
+            ]}
           />
         ) : (
           <>

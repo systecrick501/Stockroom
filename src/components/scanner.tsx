@@ -9,7 +9,7 @@ import { api } from "./api";
 import { MovementForm } from "./movement-form";
 import { DeviceLookups, ProductLookup, type ScanOptions } from "./scan-lookups";
 
-type FoundItem = { id: number; sku: string; name: string; quantity: number; reorder_threshold: number; location: string | null };
+type FoundItem = { id: number; sku: string; name: string; quantity: number; reorder_threshold: number; customer_price: number; unit_cost?: number; location: string | null };
 type FoundDevice = {
   id: number; asset_tag: string; make: string; model: string; serial_number: string;
   status: string; customer_name: string | null; halo_asset_id: number | null; ninja_device_id: number | null;
@@ -23,6 +23,7 @@ export function Scanner({
   canManageItems = false,
   canManageAssets = false,
   canCheckout = false,
+  markupPercent,
 }: {
   options: ScanOptions | null;
   customers: { id: number; name: string }[];
@@ -30,6 +31,7 @@ export function Scanner({
   canManageItems?: boolean;
   canManageAssets?: boolean;
   canCheckout?: boolean;
+  markupPercent: number;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
@@ -199,8 +201,11 @@ export function Scanner({
                       key={item.id}
                       itemId={item.id}
                       onHand={item.quantity}
+                      unitCost={item.unit_cost ?? 0}
+                      customerPrice={item.customer_price}
                       customers={customers}
                       devices={devices}
+                      markupPercent={markupPercent}
                       compact
                       onDone={(q) =>
                         setResult((r) => r && { ...r, items: r.items.map((i) => (i.id === item.id ? { ...i, quantity: q } : i)) })

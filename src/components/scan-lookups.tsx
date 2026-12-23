@@ -11,6 +11,7 @@ export type ScanOptions = {
   locations: { id: number; name: string }[];
   halo: boolean;
   ninja: boolean;
+  markupPercent: number;
 };
 
 export function ProductLookup({ code, options }: { code: string; options: ScanOptions }) {
@@ -55,6 +56,7 @@ export function ProductLookup({ code, options }: { code: string; options: ScanOp
               suggestion={product}
               categories={options.categories}
               locations={options.locations}
+              markupPercent={options.markupPercent}
               onCancel={() => dialog.current?.close()}
             />
           </dialog>

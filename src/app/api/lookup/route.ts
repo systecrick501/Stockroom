@@ -12,13 +12,14 @@ import { route } from "@/lib/route";
 import { barcodeVariants, parseStockroomUrl } from "@/lib/scan";
 import { oneOf, text, ValidationError } from "@/lib/validate";
 
-export const GET = route("view", async ({ request }) => {
+export const GET = route("view", async ({ request, viewer }) => {
+  const costColumn = can(viewer, "manage_items") ? ", i.unit_cost::float8 as unit_cost" : "";
   const code = (new URL(request.url).searchParams.get("code") ?? "").trim().slice(0, 200);
   if (!code) return { items: [], devices: [] };
   const target = parseStockroomUrl(code);
   if (target?.kind === "item") {
     const items = await sql(
-      `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.barcode, l.name as location
+      `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price${costColumn}, i.barcode, l.name as location
        from items i left join locations l on l.id = i.location_id
        where not i.archived and i.id = $1
        limit 1`,
@@ -38,7 +39,7 @@ export const GET = route("view", async ({ request }) => {
     return { items: [], devices };
   }
   const items = await sql(
-    `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.barcode, l.name as location
+    `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price${costColumn}, i.barcode, l.name as location
      from items i left join locations l on l.id = i.location_id
      where not i.archived and (lower(i.barcode) = any($2::text[]) or lower(i.sku) = lower($1))
      limit 5`,

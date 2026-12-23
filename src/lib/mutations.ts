@@ -1,7 +1,9 @@
 import "server-only";
-import type { Viewer } from "./auth";
+import { can, type Viewer } from "./auth";
 import { one, sql, transaction } from "./db";
 import { DEVICE_STATUSES, type DeviceStatus } from "./queries";
+import { belowTargetMargin } from "./margin";
+import { getTargetMarkupPercent } from "./margin-settings";
 import { date, decimal, has, integer, oneOf, text, ValidationError } from "./validate";
 
 type Body = Record<string, unknown>;
@@ -22,6 +24,7 @@ function itemFields(body: Body) {
     reorder_threshold: integer(body, "reorder_threshold", { min: 0, label: "Reorder threshold" }) ?? 0,
     reorder_quantity: integer(body, "reorder_quantity", { min: 0, label: "Reorder quantity" }) ?? 0,
     unit_cost: decimal(body, "unit_cost", "Unit cost"),
+    customer_price: decimal(body, "customer_price", "Customer price"),
     barcode: text(body, "barcode", { max: 128, label: "Barcode" }) || null,
     supplier: text(body, "supplier", { max: 200 }),
     halo_item_id: integer(body, "halo_item_id", { min: 1, label: "Halo item ID" }),
@@ -36,19 +39,61 @@ export async function createItem(body: Body, viewer: Viewer) {
   return transaction(async (q) => {
     const [row] = await q<{ id: number }>(
       `insert into items (sku, name, description, category_id, location_id, quantity, reorder_threshold, reorder_quantity,
-                          unit_cost, barcode, supplier, halo_item_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+                          unit_cost, customer_price, barcode, supplier, halo_item_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
       [f.sku, f.name, f.description, f.category_id, f.location_id, initial, f.reorder_threshold, f.reorder_quantity,
-        f.unit_cost, f.barcode, f.supplier, f.halo_item_id],
+        f.unit_cost, f.customer_price, f.barcode, f.supplier, f.halo_item_id],
     );
     if (initial > 0) {
       await q(
-        `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, user_sub, user_name)
-         values ($1, 'in', $2, $2, 'Initial stock', $3, $4)`,
-        [row.id, initial, viewer.sub, viewer.name],
+        `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, unit_cost, receipt_total, user_sub, user_name)
+         values ($1, 'in', $2, $2, 'Initial stock', $3, $4, $5, $6)`,
+        [row.id, initial, f.unit_cost, Math.round(f.unit_cost * initial * 100) / 100, viewer.sub, viewer.name],
       );
     }
     return { id: row.id };
+  });
+}
+
+/**
+ * Deletes an item. Inventory managers can delete an item that was never used; its own "Initial stock"
+ * entry goes with it. Admins can delete any item, including checkout lines and stock history.
+ */
+export async function deleteItem(id: number, viewer: Viewer) {
+  return transaction(async (q) => {
+    const [item] = await q<{ name: string }>(
+      "select name from items where id = $1 for update",
+      [id],
+    );
+    if (!item) throw new ValidationError("Item not found");
+    const [used] = await q<{ checkouts: number; movements: number }>(
+      `select (select count(*)::int from checkout_lines where item_id = $1) as checkouts,
+              (select count(*)::int from stock_movements where item_id = $1 and reason <> 'Initial stock') as movements`,
+      [id],
+    );
+    const admin = can(viewer, "admin");
+    if (!admin && (used.checkouts || used.movements)) {
+      throw new ValidationError(`${item.name} has checkout or stock history, so it can't be deleted. Archive it instead to hide it and keep the history.`);
+    }
+    if (admin) {
+      const sessions = await q<{ session_id: number }>(
+        "select distinct session_id from checkout_lines where item_id = $1",
+        [id],
+      );
+      await q("delete from checkout_lines where item_id = $1", [id]);
+      for (const session of sessions) {
+        await q(
+          `delete from checkout_sessions
+           where id = $1
+             and loaner_device_id is null
+             and not exists (select 1 from checkout_lines where session_id = $1)`,
+          [session.session_id],
+        );
+      }
+    }
+    await q("delete from stock_movements where item_id = $1", [id]);
+    await q("delete from items where id = $1", [id]);
+    return { id };
   });
 }
 
@@ -66,10 +111,10 @@ export async function updateItem(id: number, body: Body) {
   await optionalRef("locations", f.location_id);
   const row = await one(
     `update items set sku = $2, name = $3, description = $4, category_id = $5, location_id = $6, reorder_threshold = $7,
-       reorder_quantity = $8, unit_cost = $9, barcode = $10, supplier = $11, halo_item_id = $12, updated_at = now()
+       reorder_quantity = $8, unit_cost = $9, customer_price = $10, barcode = $11, supplier = $12, halo_item_id = $13, updated_at = now()
      where id = $1 returning id`,
     [id, f.sku, f.name, f.description, f.category_id, f.location_id, f.reorder_threshold, f.reorder_quantity,
-      f.unit_cost, f.barcode, f.supplier, f.halo_item_id],
+      f.unit_cost, f.customer_price, f.barcode, f.supplier, f.halo_item_id],
   );
   if (!row) throw new ValidationError("Item not found");
   return { id };
@@ -89,10 +134,14 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
   if (type !== "adjust" && quantity === 0) throw new ValidationError("Quantity must be at least 1");
   if (type === "adjust" && reason === "") throw new ValidationError("Adjustments need a reason");
   if (type === "out" && reason === "" && !customerId) throw new ValidationError("Say why stock is going out, or pick a customer");
+  const receiptTotal = type === "in" && body.receipt_total !== undefined && body.receipt_total !== null && body.receipt_total !== ""
+    ? decimal(body, "receipt_total", "Receipt total")
+    : null;
+  const purchasePrice = receiptTotal === null ? null : Math.round((receiptTotal / quantity) * 100) / 100;
 
   return transaction(async (q) => {
-    const [item] = await q<{ quantity: number; sku: string; name: string }>(
-      "select quantity, sku, name from items where id = $1 for update",
+    const [item] = await q<{ quantity: number; unit_cost: number; customer_price: number; sku: string; name: string }>(
+      "select quantity, unit_cost::float8 as unit_cost, customer_price::float8 as customer_price, sku, name from items where id = $1 for update",
       [itemId],
     );
     if (!item) throw new ValidationError("Item not found");
@@ -100,12 +149,16 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
     if (change === 0) throw new ValidationError("The counted quantity matches what's on hand; nothing to adjust");
     const after = item.quantity + change;
     if (after < 0) throw new ValidationError(`Only ${item.quantity} on hand`);
-    await q("update items set quantity = $2, updated_at = now() where id = $1", [itemId, after]);
+    // Blend the receipt into unit cost so stock value stays quantity times what was paid.
+    const nextCost = receiptTotal === null
+      ? item.unit_cost
+      : Math.round((((item.quantity * item.unit_cost) + receiptTotal) / after) * 100) / 100;
+    await q("update items set quantity = $2, unit_cost = $3, updated_at = now() where id = $1", [itemId, after, nextCost]);
     const [row] = await q<{ id: number }>(
       `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, reference, customer_id,
-                                    device_id, user_sub, user_name)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
-      [itemId, type, change, after, reason, reference, customerId, deviceId, viewer.sub, viewer.name],
+                                    device_id, unit_cost, receipt_total, user_sub, user_name)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+      [itemId, type, change, after, reason, reference, customerId, deviceId, purchasePrice, receiptTotal, viewer.sub, viewer.name],
     );
     if (deviceId) {
       await q(
@@ -114,7 +167,13 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
         [deviceId, `${Math.abs(change)} × ${item.name} (${item.sku}) ${change > 0 ? "returned to stock from" : "used on"} this device${reason ? `: ${reason}` : ""}`, viewer.sub, viewer.name],
       );
     }
-    return { id: row.id, quantity: after };
+    return {
+      id: row.id,
+      quantity: after,
+      unit_cost: nextCost,
+      customer_price: item.customer_price,
+      below_margin: belowTargetMargin(nextCost, item.customer_price, await getTargetMarkupPercent()),
+    };
   });
 }
 

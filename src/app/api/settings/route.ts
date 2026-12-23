@@ -2,6 +2,7 @@ import { saveIntegrationSettings } from "@/lib/integrations";
 import { INTEGRATION_MODES, type IntegrationMode } from "@/lib/integration-mode";
 import { sql } from "@/lib/db";
 import { validateSupportContact } from "@/lib/labels";
+import { parseTargetMarkupPercent } from "@/lib/margin";
 import { FIELD_NAME_PATTERN } from "@/lib/ninja";
 import { route } from "@/lib/route";
 import { has, oneOf, text, ValidationError } from "@/lib/validate";
@@ -56,6 +57,16 @@ export const PATCH = route("admin", async ({ body }) => {
     );
     saved.support_phone = phone;
     saved.support_address = address;
+  }
+  if (has(body, "target_markup_percent")) {
+    let percent: number;
+    try {
+      percent = parseTargetMarkupPercent(body.target_markup_percent);
+    } catch (err) {
+      throw new ValidationError((err as Error).message);
+    }
+    await save("target_markup_percent", String(percent));
+    saved.target_markup_percent = String(percent);
   }
   if (has(body, "asset_tag_prefix")) {
     const prefix = text(body, "asset_tag_prefix", { required: true, max: 12, label: "Asset tag prefix" }).toUpperCase();

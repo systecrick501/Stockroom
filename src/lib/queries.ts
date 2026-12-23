@@ -1,5 +1,7 @@
 import "server-only";
+import { assetTagOrderSql } from "./asset-tag-order";
 import { one, sql } from "./db";
+import { getTargetMarkupPercent } from "./margin-settings";
 
 export type ItemRow = {
   id: number;
@@ -14,6 +16,7 @@ export type ItemRow = {
   reorder_threshold: number;
   reorder_quantity: number;
   unit_cost: number;
+  customer_price: number;
   barcode: string | null;
   supplier: string;
   halo_item_id: number | null;
@@ -31,6 +34,8 @@ export type MovementRow = {
   quantity_after: number;
   reason: string;
   reference: string;
+  unit_cost: number | null;
+  receipt_total: number | null;
   customer_id: number | null;
   customer_name: string | null;
   device_id: number | null;
@@ -99,7 +104,7 @@ export type Option = { id: number; name: string };
 
 const ITEM_SELECT = `
   select i.id, i.sku, i.name, i.description, i.category_id, c.name as category, i.location_id, l.name as location,
-         i.quantity, i.reorder_threshold, i.reorder_quantity, i.unit_cost::float8 as unit_cost, i.barcode, i.supplier,
+         i.quantity, i.reorder_threshold, i.reorder_quantity, i.unit_cost::float8 as unit_cost, i.customer_price::float8 as customer_price, i.barcode, i.supplier,
          i.halo_item_id, i.archived, i.updated_at::text
   from items i
   left join categories c on c.id = i.category_id
@@ -110,6 +115,7 @@ export type ItemFilter = {
   category?: number;
   location?: number;
   low?: boolean;
+  margin?: boolean;
   archived?: boolean;
 };
 
@@ -132,6 +138,11 @@ export async function listItems(filter: ItemFilter = {}): Promise<ItemRow[]> {
     where.push(`i.location_id = $${params.length}`);
   }
   if (filter.low) where.push("i.quantity <= i.reorder_threshold");
+  if (filter.margin) {
+    const markup = await getTargetMarkupPercent();
+    params.push(1 + markup / 100);
+    where.push(`i.unit_cost > 0 and i.customer_price < round(i.unit_cost * $${params.length}, 2)`);
+  }
   return sql<ItemRow>(`${ITEM_SELECT} where ${where.join(" and ")} order by i.name`, params);
 }
 
@@ -148,7 +159,7 @@ export async function lowStockItems(): Promise<ItemRow[]> {
 
 const MOVEMENT_SELECT = `
   select m.id, m.item_id, i.sku, i.name as item_name, m.movement_type, m.quantity_change, m.quantity_after,
-         m.reason, m.reference, m.customer_id, c.name as customer_name, m.device_id, d.asset_tag, m.user_name,
+         m.reason, m.reference, m.unit_cost::float8 as unit_cost, m.receipt_total::float8 as receipt_total, m.customer_id, c.name as customer_name, m.device_id, d.asset_tag, m.user_name,
          m.created_at::text
   from stock_movements m
   join items i on i.id = m.item_id
@@ -232,7 +243,7 @@ const DEVICE_SELECT = `
   left join devices rb on rb.id = d.replaced_by_id
   left join devices pred on pred.replaced_by_id = d.id`;
 
-export type DeviceFilter = { q?: string; customerId?: number; status?: string };
+export type DeviceFilter = { q?: string; customerId?: number; status?: string; type?: string; warranty?: boolean };
 
 export async function listDevices(filter: DeviceFilter = {}): Promise<DeviceRow[]> {
   const where: string[] = ["true"];
@@ -252,7 +263,14 @@ export async function listDevices(filter: DeviceFilter = {}): Promise<DeviceRow[
     params.push(filter.status);
     where.push(`d.status = $${params.length}`);
   }
-  return sql<DeviceRow>(`${DEVICE_SELECT} where ${where.join(" and ")} order by d.asset_tag`, params);
+  if (filter.type) {
+    params.push(filter.type);
+    where.push(`d.device_type = $${params.length}`);
+  }
+  if (filter.warranty) {
+    where.push("d.warranty_expires is not null and d.warranty_expires < current_date and d.status <> 'retired'");
+  }
+  return sql<DeviceRow>(`${DEVICE_SELECT} where ${where.join(" and ")} order by ${assetTagOrderSql("d.asset_tag")}`, params);
 }
 
 export async function getDevice(id: number): Promise<DeviceRow | null> {
@@ -274,7 +292,7 @@ export async function listReplacementCandidates(
          d.status <> 'retired'
          and not exists (select 1 from devices other where other.replaced_by_id = d.id)
        ))
-     order by d.asset_tag`,
+     order by ${assetTagOrderSql("d.asset_tag")}`,
     [excludeId, customerId, keepId ?? null],
   );
 }
@@ -337,6 +355,7 @@ export async function dashboardStats() {
     item_count: number;
     unit_count: number;
     stock_value: number;
+    billable_value: number;
     low_count: number;
     out_count: number;
     device_count: number;
@@ -348,6 +367,7 @@ export async function dashboardStats() {
        (select count(*)::int from items where not archived) as item_count,
        (select coalesce(sum(quantity), 0)::int from items where not archived) as unit_count,
        (select coalesce(sum(quantity * unit_cost), 0)::float8 from items where not archived) as stock_value,
+       (select coalesce(sum(quantity * customer_price), 0)::float8 from items where not archived) as billable_value,
        (select count(*)::int from items where not archived and quantity <= reorder_threshold) as low_count,
        (select count(*)::int from items where not archived and quantity <= 0) as out_count,
        (select count(*)::int from devices where status <> 'retired') as device_count,
