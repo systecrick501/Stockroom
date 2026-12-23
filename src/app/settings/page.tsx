@@ -1,7 +1,7 @@
 import { CheckCircle2, CircleDashed, PlugZap } from "lucide-react";
 import Link from "next/link";
 import { CompanyPicker, IntegrationConnection } from "@/components/integration-connect";
-import { IntegrationActions, NinjaFieldForm, PrefixForm, RoleSelect, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
+import { IntegrationActions, MarginAlertForm, NinjaFieldForm, PrefixForm, RoleSelect, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { listAccounts } from "@/lib/accounts";
 import { can, pageViewer, ROLE_LABELS } from "@/lib/auth";
@@ -12,6 +12,7 @@ import { haloStatus } from "@/lib/halo";
 import { NINJA_WRITES_AVAILABLE } from "@/lib/integration-mode";
 import { getIntegrationSettings } from "@/lib/integrations";
 import { getSupportContact } from "@/lib/labels";
+import { getTargetMarkupPercent } from "@/lib/margin-settings";
 import { listCustomersForMapping, listMappings } from "@/lib/mappings";
 import { assetTagField, ninjaStatus } from "@/lib/ninja";
 import { nextAssetTag } from "@/lib/queries";
@@ -21,6 +22,7 @@ export default async function SettingsPage() {
   const viewer = await pageViewer();
   const isAdmin = can(viewer, "admin");
   const canManageTaxonomy = can(viewer, "manage_taxonomy");
+  const canSeeCost = can(viewer, "manage_items");
   const [halo, ninja, haloSaved, ninjaSaved, storageReady] = await Promise.all([
     haloStatus(),
     ninjaStatus(),
@@ -43,7 +45,7 @@ export default async function SettingsPage() {
       assets_created: number; assets_updated: number; message: string; triggered_by: string;
     }>("select id, started_at::text, status, clients_created, clients_updated, assets_created, assets_updated, message, triggered_by from halo_sync_runs order by started_at desc limit 5"),
   ]);
-  const [linked, ninjaLinked, ninjaRuns, ninjaField, supportContact] = await Promise.all([
+  const [linked, ninjaLinked, ninjaRuns, ninjaField, supportContact, targetMarkup] = await Promise.all([
     one<{ customers: number; devices: number }>(
       `select (select count(*)::int from customers where halo_client_id is not null) as customers,
               (select count(*)::int from devices where halo_asset_id is not null) as devices`,
@@ -61,6 +63,7 @@ export default async function SettingsPage() {
     }>("select id, started_at::text, status, orgs_created, orgs_updated, devices_created, devices_updated, tags_written, tag_errors, message, triggered_by from ninja_sync_runs order by started_at desc limit 5"),
     assetTagField(),
     getSupportContact(),
+    canSeeCost ? getTargetMarkupPercent() : Promise.resolve(null),
   ]);
   const [mappingCustomers, mappings, modes] = await Promise.all([
     listCustomersForMapping(),
@@ -272,6 +275,11 @@ export default async function SettingsPage() {
               ))}
             </dl>
           </Card>
+          {canSeeCost && targetMarkup != null && (
+            <Card title="Profit margin alert">
+              <MarginAlertForm percent={targetMarkup} canEdit={isAdmin} />
+            </Card>
+          )}
           <Card title="Asset tags">
             <PrefixForm prefix={prefix?.value ?? "AT-"} next={nextTag} canEdit={isAdmin} />
           </Card>

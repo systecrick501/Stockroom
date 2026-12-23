@@ -116,6 +116,47 @@ export function TaxonomyManager({
   );
 }
 
+export function MarginAlertForm({ percent, canEdit }: { percent: number; canEdit: boolean }) {
+  const router = useRouter();
+  const [value, setValue] = useState(String(percent));
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        try {
+          await api("/api/settings", "PATCH", { target_markup_percent: value });
+          setMsg("Saved");
+          router.refresh();
+        } catch (err) {
+          setMsg((err as Error).message);
+        }
+      }}
+    >
+      <p className="text-sm text-slate-600">
+        Warn when a customer price is below this percent above unit cost. The usual starting point is 20%. Selling below it is still allowed.
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <label className="field-label" htmlFor="target-markup">Alert below this percent above cost</label>
+          <input
+            id="target-markup"
+            className="input w-28"
+            inputMode="decimal"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            disabled={!canEdit}
+          />
+        </div>
+        {canEdit && <button className="btn-secondary">Save</button>}
+        {msg && <span className="pb-2 text-sm text-slate-500">{msg}</span>}
+      </div>
+      {!canEdit && <p className="text-xs text-slate-500">Only admins can change this alert.</p>}
+    </form>
+  );
+}
+
 export function PrefixForm({ prefix, next, canEdit }: { prefix: string; next: string; canEdit: boolean }) {
   const router = useRouter();
   const [value, setValue] = useState(prefix);

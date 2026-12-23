@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
 import { QrCode } from "@/components/qr-code";
 import { Card, PageHeader } from "@/components/ui";
+import { assetTagOrderSql } from "@/lib/asset-tag-order";
 import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { barcodeSvg, configuredOrigin, getSupportContact, printedHostname, type SupportContact } from "@/lib/labels";
@@ -46,7 +47,7 @@ export default async function LabelsPage({ searchParams }: { searchParams: Promi
     deviceIds.length
       ? sql<{ id: number; asset_tag: string; make: string; model: string; hostname: string; customer_asset: boolean }>(
           `select id, asset_tag, make, model, hostname, customer_id is not null as customer_asset
-           from devices where id = any($1::int[]) order by asset_tag`,
+           from devices where id = any($1::int[]) order by ${assetTagOrderSql("asset_tag")}`,
           [deviceIds],
         )
       : [],
@@ -199,7 +200,7 @@ async function LabelPicker() {
     sql<{ id: number; sku: string; name: string }>("select id, sku, name from items where not archived order by name"),
     sql<{ id: number; asset_tag: string; model: string; customer_name: string | null }>(
       `select d.id, d.asset_tag, d.model, c.name as customer_name from devices d
-       left join customers c on c.id = d.customer_id where d.status <> 'retired' order by d.asset_tag`,
+       left join customers c on c.id = d.customer_id where d.status <> 'retired' order by ${assetTagOrderSql("d.asset_tag")}`,
     ),
   ]);
   return (

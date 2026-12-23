@@ -93,7 +93,10 @@ export async function updateAccount(id: number, body: Record<string, unknown>, v
 
   if (nextPasswordHash) {
     await one(
-      "update app_users set role = $2, active = $3, password_hash = $4 where id = $1 returning id",
+      `update app_users
+       set role = $2, active = $3, password_hash = $4, must_change_password = true
+       where id = $1
+       returning id`,
       [id, nextRole, nextActive, nextPasswordHash],
     );
     await deleteUserSessions(id);
@@ -136,8 +139,8 @@ export async function upsertAccountInvite(body: Record<string, unknown>, viewer:
     }
     const displayName = name || email.split("@")[0] || email;
     const created = await one<{ id: number; email: string; name: string; role: string }>(
-      `insert into app_users (sub, email, name, kind, role, active, password_hash)
-       values ($1, $2, $3, 'person', $4, true, $5)
+      `insert into app_users (sub, email, name, kind, role, active, password_hash, must_change_password)
+       values ($1, $2, $3, 'person', $4, true, $5, true)
        returning id, email, name, role`,
       [`local:${randomUUID()}`, email, displayName, role, passwordHash],
     );

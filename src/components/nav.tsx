@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowLeftRight,
   BarChart3,
   Boxes,
   Building2,
@@ -10,28 +9,23 @@ import {
   Menu,
   ScanLine,
   Settings,
-  Tags,
   ClipboardCheck,
-  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { BrandLockup } from "./brand";
 import { SignOutButton } from "./auth-forms";
 
 const LINKS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/items", label: "Items", icon: Boxes },
-  { href: "/movements", label: "Movements", icon: ArrowLeftRight },
   { href: "/scan", label: "Scan", icon: ScanLine },
   { href: "/checkout", label: "Checkout", icon: ClipboardCheck },
-  { href: "/labels", label: "Labels", icon: Tags },
+  { href: "/items", label: "Items", icon: Boxes },
   { href: "/devices", label: "Customer devices", icon: Laptop },
   { href: "/customers", label: "Customers", icon: Building2 },
   { href: "/reports", label: "Reports", icon: BarChart3 },
-  { href: "/accounts", label: "Accounts", icon: Users, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -39,25 +33,29 @@ export function Nav({
   user,
   lowCount,
   openCheckoutCount = 0,
-  isAdmin = false,
   canCheckout = false,
   canSignOut = false,
 }: {
   user: { name: string; role: string };
   lowCount: number;
   openCheckoutCount?: number;
-  isAdmin?: boolean;
   canCheckout?: boolean;
   canSignOut?: boolean;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [open, setOpen] = useState(false);
-  const active = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
-  const visibleLinks = LINKS.filter((link) => !link.adminOnly || isAdmin);
+  const active = (href: string) => {
+    if (href === "/") return pathname === "/";
+    if (href === "/items") return pathname.startsWith("/items") || pathname.startsWith("/movements") || (pathname.startsWith("/labels") && !searchParams.get("devices"));
+    if (href === "/devices") return pathname.startsWith("/devices") || (pathname.startsWith("/labels") && Boolean(searchParams.get("devices")) && !searchParams.get("items"));
+    if (href === "/settings") return pathname.startsWith("/settings") || pathname.startsWith("/accounts");
+    return pathname.startsWith(href);
+  };
 
   const links = (
     <nav className="flex flex-col gap-0.5">
-      {visibleLinks.map(({ href, label, icon: Icon }) => (
+      {LINKS.map(({ href, label, icon: Icon }) => (
         <Link
           key={href}
           href={href}

@@ -41,9 +41,10 @@ COPY --from=builder /app/node_modules/postgres-date ./node_modules/postgres-date
 COPY --from=builder /app/node_modules/postgres-interval ./node_modules/postgres-interval
 COPY --from=builder /app/node_modules/split2 ./node_modules/split2
 COPY --from=builder /app/node_modules/xtend ./node_modules/xtend
-RUN sed -i 's/\r$//' ./scripts/docker-entrypoint.sh \
+RUN mkdir -p /data/device-photos \
+  && sed -i 's/\r$//' ./scripts/docker-entrypoint.sh \
   && chmod +x ./scripts/docker-entrypoint.sh \
-  && chown -R stockroom:stockroom /app
+  && chown -R stockroom:stockroom /app /data/device-photos
 USER stockroom
 EXPOSE 3000
 CMD ["./scripts/docker-entrypoint.sh"]

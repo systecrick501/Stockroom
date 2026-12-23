@@ -129,12 +129,12 @@ export default async function CustomerPage({
         ) : (
           <div className="overflow-x-auto">
             <table className="data-table">
-              <thead><tr><th>Asset tag</th><th>Device</th><th>Assigned to</th><th>Warranty</th><th>Status</th></tr></thead>
+              <thead><tr><th>Asset tag</th><th>Hostname</th><th>Assigned to</th><th>Warranty</th><th>Status</th></tr></thead>
               <tbody>
                 {devices.map((d) => (
                   <tr key={d.id}>
                     <td><Link href={`/devices/${d.id}`} className="font-mono font-medium hover:text-indigo-600">{d.asset_tag}</Link></td>
-                    <td>{[d.make, d.model].filter(Boolean).join(" ")}<div className="text-xs text-slate-500">{d.device_type}</div></td>
+                    <td><span className="font-mono">{d.hostname || "—"}</span><div className="text-xs text-slate-500">{[d.make, d.model].filter(Boolean).join(" ") || d.device_type}</div></td>
                     <td className="text-slate-600">{d.assigned_to || "—"}</td>
                     <td className="text-slate-600">{formatDate(d.warranty_expires)}</td>
                     <td><Badge tone={DEVICE_STATUS_TONE[d.status]}>{STATUS_LABELS[d.status]}</Badge></td>
@@ -147,7 +147,10 @@ export default async function CustomerPage({
       </Card>
 
       <Card title="Stock issued to this customer" padded={false}>
-        <MovementTable rows={movements} />
+        <MovementTable
+          rows={can(viewer, "manage_items") ? movements : movements.map((m) => ({ ...m, unit_cost: null, receipt_total: null }))}
+          showCost={can(viewer, "manage_items")}
+        />
       </Card>
     </>
   );
