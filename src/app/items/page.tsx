@@ -11,12 +11,13 @@ import {
   ITEM_COLUMNS,
   parseColumns,
 } from "@/lib/list-columns";
-import { belowTargetMargin, markupPercent } from "@/lib/margin";
+import { belowTargetMargin, formatMarkupPercent, markupPercent } from "@/lib/margin";
+import { getTargetMarkupPercent } from "@/lib/margin-settings";
 import { listItems, listOptions, type ItemRow } from "@/lib/queries";
 
 type Search = Promise<Record<string, string | undefined>>;
 
-function itemCell(item: ItemRow, key: string, canSeeCost: boolean) {
+function itemCell(item: ItemRow, key: string, canSeeCost: boolean, targetMarkup: number) {
   switch (key) {
     case "item":
       return (
@@ -43,8 +44,8 @@ function itemCell(item: ItemRow, key: string, canSeeCost: boolean) {
       return (
         <>
           {formatMoney(item.customer_price)}
-          {canSeeCost && belowTargetMargin(item.unit_cost, item.customer_price) && (
-            <div className="mt-1 flex justify-end"><Badge tone="amber">Below 20%</Badge></div>
+          {canSeeCost && belowTargetMargin(item.unit_cost, item.customer_price, targetMarkup) && (
+            <div className="mt-1 flex justify-end"><Badge tone="amber">Below {formatMarkupPercent(targetMarkup)}%</Badge></div>
           )}
         </>
       );
@@ -79,11 +80,13 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
   const canSeeCost = can(viewer, "manage_items");
   const columns = parseColumns(sp.cols, ITEM_COLUMNS, DEFAULT_ITEM_COLUMNS, canSeeCost);
   const pickerColumns = availableColumns(ITEM_COLUMNS, canSeeCost);
-  const [items, categories, locations] = await Promise.all([
+  const [items, categories, locations, targetMarkup] = await Promise.all([
     listItems({ ...filter, margin: canSeeCost && filter.margin }),
     listOptions("categories"),
     listOptions("locations"),
+    canSeeCost ? getTargetMarkupPercent() : Promise.resolve(20),
   ]);
+  const markupLabel = formatMarkupPercent(targetMarkup);
   const total = items.reduce((s, i) => s + i.quantity * i.unit_cost, 0);
   const billable = items.reduce((s, i) => s + i.quantity * i.customer_price, 0);
   const exportParams = new URLSearchParams();
@@ -134,7 +137,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
           {canSeeCost && (
             <label className="flex items-center gap-2">
               <input type="checkbox" name="margin" value="1" defaultChecked={filter.margin} className="h-4 w-4 rounded accent-indigo-600" />
-              Below 20% only
+              Below {markupLabel}% only
             </label>
           )}
         </div>
@@ -163,7 +166,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
                 {items.map((item) => (
                   <tr key={item.id}>
                     {columns.map((key) => (
-                      <td key={key} className={numeric.has(key) ? "text-right" : undefined}>{itemCell(item, key, canSeeCost)}</td>
+                      <td key={key} className={numeric.has(key) ? "text-right" : undefined}>{itemCell(item, key, canSeeCost, targetMarkup)}</td>
                     ))}
                   </tr>
                 ))}

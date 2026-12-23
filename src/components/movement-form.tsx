@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "./api";
 import { formatMoney } from "@/lib/format";
-import { belowTargetMargin, minCustomerPrice, projectedUnitCost } from "@/lib/margin";
+import { belowTargetMargin, DEFAULT_TARGET_MARKUP_PERCENT, formatMarkupPercent, minCustomerPrice, projectedUnitCost } from "@/lib/margin";
 
 type Customer = { id: number; name: string };
 type Device = { id: number; asset_tag: string; label: string; customer_id: number | null };
@@ -23,6 +23,7 @@ export function MovementForm({
   customers,
   devices,
   compact = false,
+  markupPercent = DEFAULT_TARGET_MARKUP_PERCENT,
   onDone,
 }: {
   itemId: number;
@@ -32,6 +33,7 @@ export function MovementForm({
   customers: Customer[];
   devices: Device[];
   compact?: boolean;
+  markupPercent?: number;
   onDone?: (quantity: number) => void;
 }) {
   const router = useRouter();
@@ -53,7 +55,8 @@ export function MovementForm({
     ? Math.round((receiptAmount / quantity) * 100) / 100
     : null;
   const nextCost = receiptEach == null ? unitCost : projectedUnitCost(onHand, unitCost, quantity, receiptAmount);
-  const marginWarning = type === "in" && belowTargetMargin(nextCost, customerPrice);
+  const marginWarning = type === "in" && belowTargetMargin(nextCost, customerPrice, markupPercent);
+  const markupLabel = formatMarkupPercent(markupPercent);
   const visibleDevices = devices.filter((d) => !customerId || d.customer_id === Number(customerId));
 
   async function submit(e: React.FormEvent) {
@@ -74,7 +77,7 @@ export function MovementForm({
       });
       setDone(`Saved. ${res.quantity} now on hand.`);
       if (res.below_margin && res.unit_cost != null && res.customer_price != null) {
-        setMarginNote(`Customer price is below 20% above the new unit cost of ${formatMoney(res.unit_cost)}. ${formatMoney(minCustomerPrice(res.unit_cost))} would cover the usual margin.`);
+        setMarginNote(`Customer price is below ${markupLabel}% above the new unit cost of ${formatMoney(res.unit_cost)}. ${formatMoney(minCustomerPrice(res.unit_cost, markupPercent))} would cover the usual margin.`);
       }
       setReason("");
       setReference("");
@@ -149,7 +152,7 @@ export function MovementForm({
           </p>
           {marginWarning && (
             <p className="mt-1 text-xs text-amber-700">
-              After this receipt, customer price {formatMoney(customerPrice)} would be below 20% above the new unit cost of {formatMoney(nextCost)}. {formatMoney(minCustomerPrice(nextCost))} would cover the usual margin. You can still record the stock in.
+              After this receipt, customer price {formatMoney(customerPrice)} would be below {markupLabel}% above the new unit cost of {formatMoney(nextCost)}. {formatMoney(minCustomerPrice(nextCost, markupPercent))} would cover the usual margin. You can still record the stock in.
             </p>
           )}
         </div>

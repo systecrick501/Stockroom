@@ -3,6 +3,7 @@ import { can, type Viewer } from "./auth";
 import { one, sql, transaction } from "./db";
 import { DEVICE_STATUSES, type DeviceStatus } from "./queries";
 import { belowTargetMargin } from "./margin";
+import { getTargetMarkupPercent } from "./margin-settings";
 import { date, decimal, has, integer, oneOf, text, ValidationError } from "./validate";
 
 type Body = Record<string, unknown>;
@@ -171,7 +172,7 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
       quantity: after,
       unit_cost: nextCost,
       customer_price: item.customer_price,
-      below_margin: belowTargetMargin(nextCost, item.customer_price),
+      below_margin: belowTargetMargin(nextCost, item.customer_price, await getTargetMarkupPercent()),
     };
   });
 }

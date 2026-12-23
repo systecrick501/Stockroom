@@ -5,7 +5,8 @@ import {
   ITEM_COLUMNS,
   parseColumns,
 } from "./list-columns";
-import { belowTargetMargin, markupPercent } from "./margin";
+import { belowTargetMargin, formatMarkupPercent, markupPercent } from "./margin";
+import { getTargetMarkupPercent } from "./margin-settings";
 import { listDevices, listItems, listMovements, lowStockItems, type DeviceRow, type ItemRow } from "./queries";
 
 type Column<T> = [header: string, value: (row: T) => unknown];
@@ -74,7 +75,8 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
         selected.push(["Suggested order", (r) => Math.max(r.reorder_quantity, r.reorder_threshold - r.quantity + 1, 0)]);
       }
       if (includeCost && !params.get("cols") && report === "stock-levels") {
-        selected.push(["Below 20%", (r) => (belowTargetMargin(r.unit_cost, r.customer_price) ? "yes" : "")]);
+        const target = await getTargetMarkupPercent();
+        selected.push([`Below ${formatMarkupPercent(target)}%`, (r) => (belowTargetMargin(r.unit_cost, r.customer_price, target) ? "yes" : "")]);
       }
       return toCsv(rows, selected);
     }

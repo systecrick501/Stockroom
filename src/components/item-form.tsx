@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProductSuggestion } from "@/lib/scan";
 import { formatMoney } from "@/lib/format";
-import { belowTargetMargin, minCustomerPrice } from "@/lib/margin";
+import { belowTargetMargin, DEFAULT_TARGET_MARKUP_PERCENT, formatMarkupPercent, minCustomerPrice } from "@/lib/margin";
 import { api, formValues } from "./api";
 
 type Option = { id: number; name: string };
@@ -30,6 +30,7 @@ export function ItemForm({
   locations,
   initialBarcode,
   suggestion,
+  markupPercent = DEFAULT_TARGET_MARKUP_PERCENT,
   onCancel,
 }: {
   item?: Item;
@@ -37,6 +38,7 @@ export function ItemForm({
   locations: Option[];
   initialBarcode?: string;
   suggestion?: ProductSuggestion;
+  markupPercent?: number;
   onCancel?: () => void;
 }) {
   const router = useRouter();
@@ -46,7 +48,8 @@ export function ItemForm({
   const [customerPrice, setCustomerPrice] = useState(item?.customer_price != null ? String(item.customer_price) : "");
   const parsedCost = Number(String(unitCost).replace(/[$,]/g, "").trim());
   const parsedPrice = Number(String(customerPrice).replace(/[$,]/g, "").trim());
-  const marginWarning = Number.isFinite(parsedCost) && Number.isFinite(parsedPrice) && belowTargetMargin(parsedCost, parsedPrice);
+  const marginWarning = Number.isFinite(parsedCost) && Number.isFinite(parsedPrice) && belowTargetMargin(parsedCost, parsedPrice, markupPercent);
+  const markupLabel = formatMarkupPercent(markupPercent);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -111,10 +114,10 @@ export function ItemForm({
         <div>
           <label className="field-label" htmlFor="customer_price">Customer price (USD)</label>
           <input id="customer_price" name="customer_price" inputMode="decimal" className="input" value={customerPrice} onChange={(e) => setCustomerPrice(e.target.value)} placeholder="0.00" />
-          <p className="mt-1 text-xs text-slate-500">The set price charged to customers. Typical price is 20% above unit cost.</p>
+          <p className="mt-1 text-xs text-slate-500">The set price charged to customers. Typical price is {markupLabel}% above unit cost.</p>
           {marginWarning && (
             <p className="mt-1 text-xs text-amber-700">
-              This is below 20% above cost. {formatMoney(minCustomerPrice(parsedCost))} would cover the usual margin. You can still save a lower price.
+              This is below {markupLabel}% above cost. {formatMoney(minCustomerPrice(parsedCost, markupPercent))} would cover the usual margin. You can still save a lower price.
             </p>
           )}
         </div>

@@ -23,6 +23,7 @@ export function Scanner({
   canManageItems = false,
   canManageAssets = false,
   canCheckout = false,
+  markupPercent,
 }: {
   options: ScanOptions | null;
   customers: { id: number; name: string }[];
@@ -30,6 +31,7 @@ export function Scanner({
   canManageItems?: boolean;
   canManageAssets?: boolean;
   canCheckout?: boolean;
+  markupPercent: number;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
@@ -203,6 +205,7 @@ export function Scanner({
                       customerPrice={item.customer_price}
                       customers={customers}
                       devices={devices}
+                      markupPercent={markupPercent}
                       compact
                       onDone={(q) =>
                         setResult((r) => r && { ...r, items: r.items.map((i) => (i.id === item.id ? { ...i, quantity: q } : i)) })

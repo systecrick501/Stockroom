@@ -4,7 +4,8 @@ import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
-import { markupPercent, minCustomerPrice } from "@/lib/margin";
+import { formatMarkupPercent, markupPercent, minCustomerPrice } from "@/lib/margin";
+import { getTargetMarkupPercent } from "@/lib/margin-settings";
 import { listItems } from "@/lib/queries";
 
 export default async function ReportsPage() {
@@ -45,6 +46,8 @@ export default async function ReportsPage() {
   ]);
   const totalValue = byCategory.reduce((s, r) => s + r.value, 0);
   const totalBillable = byCategory.reduce((s, r) => s + r.billable, 0);
+  const targetMarkup = canSeeCost ? await getTargetMarkupPercent() : 20;
+  const markupLabel = formatMarkupPercent(targetMarkup);
   const belowMargin = canSeeCost ? await listItems({ margin: true }) : [];
   const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
@@ -118,12 +121,12 @@ export default async function ReportsPage() {
         </Card>
 
         {canSeeCost && (
-          <Card title={`Below 20% above cost · ${belowMargin.length} item${belowMargin.length === 1 ? "" : "s"}`} padded={false}>
+          <Card title={`Below ${markupLabel}% above cost · ${belowMargin.length} item${belowMargin.length === 1 ? "" : "s"}`} padded={false}>
             {belowMargin.length === 0 ? (
-              <EmptyState title="Every item with a unit cost is at least 20% above what you paid" />
+              <EmptyState title={`Every item with a unit cost is at least ${markupLabel}% above what you paid`} />
             ) : (
               <table className="data-table">
-                <thead><tr><th>Item</th><th className="text-right">Unit cost</th><th className="text-right">Customer price</th><th className="text-right">Above cost</th><th className="text-right">20% price</th></tr></thead>
+                <thead><tr><th>Item</th><th className="text-right">Unit cost</th><th className="text-right">Customer price</th><th className="text-right">Above cost</th><th className="text-right">{markupLabel}% price</th></tr></thead>
                 <tbody>
                   {belowMargin.map((item) => (
                     <tr key={item.id}>
@@ -131,7 +134,7 @@ export default async function ReportsPage() {
                       <td className="text-right tabular-nums">{formatMoney(item.unit_cost)}</td>
                       <td className="text-right tabular-nums">{formatMoney(item.customer_price)}</td>
                       <td className="text-right tabular-nums">{markupPercent(item.unit_cost, item.customer_price) ?? "—"}%</td>
-                      <td className="text-right tabular-nums">{formatMoney(minCustomerPrice(item.unit_cost))}</td>
+                      <td className="text-right tabular-nums">{formatMoney(minCustomerPrice(item.unit_cost, targetMarkup))}</td>
                     </tr>
                   ))}
                 </tbody>

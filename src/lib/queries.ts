@@ -1,5 +1,6 @@
 import "server-only";
 import { one, sql } from "./db";
+import { getTargetMarkupPercent } from "./margin-settings";
 
 export type ItemRow = {
   id: number;
@@ -136,7 +137,11 @@ export async function listItems(filter: ItemFilter = {}): Promise<ItemRow[]> {
     where.push(`i.location_id = $${params.length}`);
   }
   if (filter.low) where.push("i.quantity <= i.reorder_threshold");
-  if (filter.margin) where.push("i.unit_cost > 0 and i.customer_price < round(i.unit_cost * 1.2, 2)");
+  if (filter.margin) {
+    const markup = await getTargetMarkupPercent();
+    params.push(1 + markup / 100);
+    where.push(`i.unit_cost > 0 and i.customer_price < round(i.unit_cost * $${params.length}, 2)`);
+  }
   return sql<ItemRow>(`${ITEM_SELECT} where ${where.join(" and ")} order by i.name`, params);
 }
 

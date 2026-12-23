@@ -8,7 +8,8 @@ import { Badge, Card, Field, PageHeader, StockBadge } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
-import { belowTargetMargin, markupPercent, minCustomerPrice } from "@/lib/margin";
+import { belowTargetMargin, formatMarkupPercent, markupPercent, minCustomerPrice } from "@/lib/margin";
+import { getTargetMarkupPercent } from "@/lib/margin-settings";
 import { getItem, listMovements } from "@/lib/queries";
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
@@ -19,7 +20,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   if (!item) notFound();
   const canEdit = can(viewer, "manage_items");
   const canSeeCost = canEdit;
-  const [movements, customers, devices] = await Promise.all([
+  const [movements, customers, devices, targetMarkup] = await Promise.all([
     listMovements({ itemId: id, limit: 200 }),
     canEdit ? sql<{ id: number; name: string }>("select id, name from customers order by name") : [],
     canEdit
@@ -28,7 +29,10 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
            where status <> 'retired' order by asset_tag`,
         )
       : [],
+    canSeeCost ? getTargetMarkupPercent() : Promise.resolve(20),
   ]);
+  const markupLabel = formatMarkupPercent(targetMarkup);
+  const belowMargin = canSeeCost && belowTargetMargin(item.unit_cost, item.customer_price, targetMarkup);
 
   return (
     <>
@@ -39,7 +43,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
             {item.name}
             <StockBadge quantity={item.quantity} threshold={item.reorder_threshold} />
             {item.archived && <Badge>Archived</Badge>}
-            {canSeeCost && belowTargetMargin(item.unit_cost, item.customer_price) && <Badge tone="amber">Below 20%</Badge>}
+            {belowMargin && <Badge tone="amber">Below {markupLabel}%</Badge>}
           </span>
         }
         description={<span className="font-mono">{item.sku}</span>}
@@ -96,9 +100,9 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
             </dl>
           </Card>
 
-          {canSeeCost && belowTargetMargin(item.unit_cost, item.customer_price) && (
+          {belowMargin && (
             <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              Customer price is below 20% above unit cost. {formatMoney(minCustomerPrice(item.unit_cost))} would cover the usual margin. You can still sell at the current price.
+              Customer price is below {markupLabel}% above unit cost. {formatMoney(minCustomerPrice(item.unit_cost, targetMarkup))} would cover the usual margin. You can still sell at the current price.
             </p>
           )}
 
@@ -110,7 +114,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         <div>
           {canEdit && !item.archived ? (
             <Card title="Record stock movement" className="lg:sticky lg:top-6">
-              <MovementForm itemId={item.id} onHand={item.quantity} unitCost={item.unit_cost} customerPrice={item.customer_price} customers={customers} devices={devices} compact />
+              <MovementForm itemId={item.id} onHand={item.quantity} unitCost={item.unit_cost} customerPrice={item.customer_price} customers={customers} devices={devices} markupPercent={targetMarkup} compact />
             </Card>
           ) : (
             <Card title="Record stock movement">
