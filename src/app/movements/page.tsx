@@ -16,6 +16,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageHeader
+        back={{ href: "/items", label: "Items" }}
         title="Stock movements"
         description="Every stock in, stock out and count adjustment, with who did it and why."
         actions={<a href={`/api/export/movements${exportQuery ? `?${exportQuery}` : ""}`} className="btn-secondary">Export CSV</a>}

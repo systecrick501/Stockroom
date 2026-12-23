@@ -56,7 +56,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               user={{ name: activeViewer.name, role: ROLE_LABELS[activeViewer.role] }}
               lowCount={low?.n ?? 0}
               openCheckoutCount={openCheckouts?.n ?? 0}
-              isAdmin={can(activeViewer, "admin")}
               canCheckout={can(activeViewer, "checkout")}
               canSignOut={activeViewer.authMethod === "session"}
             />

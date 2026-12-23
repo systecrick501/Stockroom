@@ -62,7 +62,11 @@ export default async function ReportsPage() {
 
   return (
     <>
-      <PageHeader title="Reports" description={canSeeCost ? "Stock value at cost, value at customer price, usage, and CSV exports for spreadsheets or accounting." : "Value at customer price, usage, and CSV exports for spreadsheets or accounting."} />
+      <PageHeader
+        title="Reports"
+        description={canSeeCost ? "Stock value at cost, value at customer price, usage, and CSV exports for spreadsheets or accounting." : "Value at customer price, usage, and CSV exports for spreadsheets or accounting."}
+        actions={<Link href="/movements" className="btn-secondary">Stock movements</Link>}
+      />
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {exports.map((e) => (

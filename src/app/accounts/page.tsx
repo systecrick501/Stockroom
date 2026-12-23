@@ -32,6 +32,7 @@ export default async function AccountsPage() {
   return (
     <>
       <PageHeader
+        back={{ href: "/settings", label: "Settings" }}
         title="Accounts"
         description={
           selfHosted

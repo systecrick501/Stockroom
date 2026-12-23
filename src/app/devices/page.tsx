@@ -118,6 +118,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
         actions={
           <>
             <Link href={`/labels?devices=${devices.map((d) => d.id).join(",")}`} className="btn-secondary">Print asset tags</Link>
+            <Link href="/labels" className="btn-secondary">Choose labels</Link>
             <a href={`/api/export/devices?${exportParams}`} className="btn-secondary">Export CSV</a>
             <ColumnPicker columns={DEVICE_COLUMNS} selected={columns} defaults={DEFAULT_DEVICE_COLUMNS} />
             {can(viewer, "manage_assets") && <Link href="/devices/new" className="btn-primary">Add device</Link>}

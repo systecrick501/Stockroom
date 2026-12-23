@@ -106,7 +106,9 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
         description={`${items.length} item${items.length === 1 ? "" : "s"}${canSeeCost ? ` · ${formatMoney(total)} on hand at cost` : ""} · ${formatMoney(billable)} at customer price`}
         actions={
           <>
+            <Link href="/movements" className="btn-secondary">Stock movements</Link>
             <Link href={`/labels?items=${items.map((i) => i.id).join(",")}`} className="btn-secondary">Print labels</Link>
+            <Link href="/labels" className="btn-secondary">Choose labels</Link>
             <a href={`/api/export/stock-levels?${exportParams}`} className="btn-secondary">Export CSV</a>
             <ColumnPicker columns={pickerColumns} selected={columns} defaults={parseColumns(undefined, ITEM_COLUMNS, DEFAULT_ITEM_COLUMNS, canSeeCost)} />
             {can(viewer, "manage_items") && <Link href="/items/new" className="btn-primary">Add item</Link>}
