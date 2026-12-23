@@ -36,6 +36,7 @@ export type CheckoutSessionRow = {
   customer_name: string | null;
   device_id: number | null;
   asset_tag: string | null;
+  hostname: string | null;
   loaner_device_id: number | null;
   loaner_asset_tag: string | null;
   loaner_label: string | null;
@@ -53,9 +54,9 @@ export type CheckoutSessionRow = {
 
 const SESSION_SELECT = `
   select s.id, s.kind, s.status, s.reason, s.reference, s.customer_id, c.name as customer_name,
-         s.device_id, d.asset_tag,
+         s.device_id, d.asset_tag, nullif(trim(d.hostname), '') as hostname,
          s.loaner_device_id, ld.asset_tag as loaner_asset_tag,
-         nullif(trim(coalesce(ld.make, '') || ' ' || coalesce(ld.model, '')), '') as loaner_label,
+         nullif(trim(ld.hostname), '') as loaner_label,
          s.due_date::text, s.loaner_returned,
          s.checked_out_by_name, s.checked_out_at::text,
          s.checked_in_by_name, s.checked_in_at::text,
@@ -86,14 +87,14 @@ export async function listCheckoutSessions(
   }
   const where = clauses.length > 0 ? `where ${clauses.join(" and ")}` : "";
   return sql<CheckoutSessionRow>(
-    `${SESSION_SELECT} ${where} group by s.id, c.name, d.asset_tag, ld.asset_tag, ld.make, ld.model order by s.checked_out_at desc, s.id desc`,
+    `${SESSION_SELECT} ${where} group by s.id, c.name, d.asset_tag, d.hostname, ld.asset_tag, ld.hostname order by s.checked_out_at desc, s.id desc`,
     params,
   );
 }
 
 export async function getCheckoutSession(id: number): Promise<(CheckoutSessionRow & { lines: CheckoutLineRow[] }) | null> {
   const session = await one<CheckoutSessionRow>(
-    `${SESSION_SELECT} where s.id = $1 group by s.id, c.name, d.asset_tag, ld.asset_tag, ld.make, ld.model`,
+    `${SESSION_SELECT} where s.id = $1 group by s.id, c.name, d.asset_tag, d.hostname, ld.asset_tag, ld.hostname`,
     [id],
   );
   if (!session) return null;

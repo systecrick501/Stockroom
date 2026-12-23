@@ -99,6 +99,7 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
         ...(includeCost ? [["Receipt total", (r) => (r.receipt_total == null ? "" : r.receipt_total.toFixed(2))], ["Unit cost", (r) => (r.unit_cost == null ? "" : r.unit_cost.toFixed(2))]] as [string, (r: (typeof rows)[number]) => unknown][] : []),
         ["Customer", (r) => r.customer_name],
         ["Device", (r) => r.asset_tag],
+        ["Hostname", (r) => r.hostname],
         ["User", (r) => r.user_name],
       ]);
     }

@@ -20,7 +20,7 @@ export default async function ScanPage() {
     canManageItems ? sql<{ id: number; name: string }>("select id, name from customers order by name") : [],
     canManageItems
       ? sql<{ id: number; asset_tag: string; label: string; customer_id: number | null }>(
-          `select id, asset_tag, trim(make || ' ' || model) as label, customer_id from devices where status <> 'retired' order by ${assetTagOrderSql("asset_tag")}`,
+          `select id, asset_tag, trim(hostname) as label, customer_id from devices where status <> 'retired' order by ${assetTagOrderSql("asset_tag")}`,
         )
       : [],
     canManageItems ? listOptions("categories") : [],
@@ -34,7 +34,7 @@ export default async function ScanPage() {
     <>
       <PageHeader
         title="Scan"
-        description="Scan or type a barcode, SKU, serial number or asset tag to check Stockroom first."
+        description="Scan or type a barcode, SKU, serial number, asset tag, or hostname to check Stockroom first."
         actions={
           <>
             <Link href="/checkout" className="btn-secondary">Open checkouts</Link>

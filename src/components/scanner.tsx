@@ -11,7 +11,7 @@ import { DeviceLookups, ProductLookup, type ScanOptions } from "./scan-lookups";
 
 type FoundItem = { id: number; sku: string; name: string; quantity: number; reorder_threshold: number; customer_price: number; unit_cost?: number; location: string | null };
 type FoundDevice = {
-  id: number; asset_tag: string; make: string; model: string; serial_number: string;
+  id: number; asset_tag: string; hostname: string; make: string; model: string; serial_number: string;
   status: string; customer_name: string | null; halo_asset_id: number | null; ninja_device_id: number | null;
 };
 type Lookup = { code: string; items: FoundItem[]; devices: FoundDevice[] };
@@ -223,7 +223,7 @@ export function Scanner({
               <Link key={d.id} href={`/devices/${d.id}`} className="card block p-5 hover:border-indigo-300">
                 <div className="text-xs font-medium tracking-wide text-indigo-600 uppercase">Customer device</div>
                 <div className="mt-1 font-mono text-lg font-semibold">{d.asset_tag}</div>
-                <div className="text-sm text-slate-600">{[d.make, d.model].filter(Boolean).join(" ")} · {d.customer_name ?? "Our stock"}</div>
+                <div className="text-sm text-slate-600">{d.hostname.trim() || "No hostname"} · {d.customer_name ?? "Our stock"}</div>
                 <div className="text-xs text-slate-500">Serial {d.serial_number || "—"} · {d.status.replace("_", " ")}</div>
                 <div className="text-xs text-indigo-600">
                   {[d.halo_asset_id && `HaloPSA #${d.halo_asset_id}`, d.ninja_device_id && `NinjaOne #${d.ninja_device_id}`].filter(Boolean).join(" · ")}

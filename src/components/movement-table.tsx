@@ -48,7 +48,10 @@ export function MovementTable({ rows, showItem = true, showCost = false }: { row
               <td className="text-slate-600">
                 {m.customer_id ? <Link href={`/customers/${m.customer_id}`} className="hover:text-indigo-600">{m.customer_name}</Link> : "—"}
                 {m.device_id && (
-                  <div><Link href={`/devices/${m.device_id}`} className="font-mono text-xs text-indigo-600 hover:underline">{m.asset_tag}</Link></div>
+                  <>
+                    <div><Link href={`/devices/${m.device_id}`} className="font-mono text-xs text-indigo-600 hover:underline">{m.asset_tag}</Link></div>
+                    {m.hostname ? <div className="font-mono text-xs text-slate-500">{m.hostname}</div> : null}
+                  </>
                 )}
               </td>
               <td className="whitespace-nowrap text-slate-600">{m.user_name}</td>

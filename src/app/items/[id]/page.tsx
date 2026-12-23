@@ -26,7 +26,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
     canEdit ? sql<{ id: number; name: string }>("select id, name from customers order by name") : [],
     canEdit
       ? sql<{ id: number; asset_tag: string; label: string; customer_id: number | null }>(
-          `select id, asset_tag, trim(make || ' ' || model) as label, customer_id from devices
+          `select id, asset_tag, trim(hostname) as label, customer_id from devices
            where status <> 'retired' order by ${assetTagOrderSql("asset_tag")}`,
         )
       : [],
