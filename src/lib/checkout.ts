@@ -227,7 +227,7 @@ export async function processCheckout(body: Body, viewer: Viewer) {
           quantity: integer(row, "quantity", { required: true, min: 1, label: "Quantity" })!,
         };
       }),
-      { allowEmpty: loanerDeviceId !== null },
+      { allowEmpty: loanerDeviceId !== null || (kind === "onsite" && deviceId !== null) },
     );
   } catch (error) {
     throw error instanceof CheckoutError ? new ValidationError(error.message) : error;

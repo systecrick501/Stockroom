@@ -36,7 +36,7 @@ export default async function NewCheckoutPage({
       <PageHeader
         back={{ href: "/checkout", label: "Checkouts" }}
         title={initialKind === "loan" ? "Start customer loan" : "Start checkout"}
-        description="Choose the job or customer loan, attach a spare device or pick/scan stock items, then process the batch at once."
+        description="Choose the job or customer loan. An onsite checkout can be a device alone, stock items, or both."
       />
       {canEdit ? (
         <CheckoutForm

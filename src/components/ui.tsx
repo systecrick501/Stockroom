@@ -71,6 +71,7 @@ export function Badge({ tone = "slate", children }: { tone?: Tone; children: Rea
 export const DEVICE_STATUS_TONE: Record<string, Tone> = {
   active: "green",
   in_repair: "amber",
+  out_for_warranty: "amber",
   in_stock: "blue",
   loaned: "violet",
   retired: "slate",
