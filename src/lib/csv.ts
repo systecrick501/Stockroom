@@ -1,4 +1,5 @@
 import "server-only";
+import { belowTargetMargin, markupPercent } from "./margin";
 import { listDevices, listItems, listMovements, lowStockItems } from "./queries";
 
 type Column<T> = [header: string, value: (row: T) => unknown];
@@ -41,7 +42,12 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
         ["Reorder threshold", (r) => r.reorder_threshold],
         ["Reorder quantity", (r) => r.reorder_quantity],
         ["Suggested order", (r) => Math.max(r.reorder_quantity, r.reorder_threshold - r.quantity + 1, 0)],
-        ...(includeCost ? [["Unit cost", (r) => r.unit_cost.toFixed(2)], ["Stock value", (r) => (r.unit_cost * r.quantity).toFixed(2)]] as [string, (r: (typeof rows)[number]) => unknown][] : []),
+        ...(includeCost ? [
+          ["Unit cost", (r) => r.unit_cost.toFixed(2)],
+          ["Stock value", (r) => (r.unit_cost * r.quantity).toFixed(2)],
+          ["Markup %", (r) => markupPercent(r.unit_cost, r.customer_price) ?? ""],
+          ["Below 20%", (r) => (belowTargetMargin(r.unit_cost, r.customer_price) ? "yes" : "")],
+        ] as [string, (r: (typeof rows)[number]) => unknown][] : []),
         ["Customer price", (r) => r.customer_price.toFixed(2)],
         ["Value at customer price", (r) => (r.customer_price * r.quantity).toFixed(2)],
         ["Barcode", (r) => r.barcode],

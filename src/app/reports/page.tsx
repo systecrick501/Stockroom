@@ -1,9 +1,11 @@
 import { Download } from "lucide-react";
 import Link from "next/link";
-import { Card, PageHeader } from "@/components/ui";
+import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
+import { markupPercent, minCustomerPrice } from "@/lib/margin";
+import { listItems } from "@/lib/queries";
 
 export default async function ReportsPage() {
   const viewer = await pageViewer();
@@ -43,6 +45,7 @@ export default async function ReportsPage() {
   ]);
   const totalValue = byCategory.reduce((s, r) => s + r.value, 0);
   const totalBillable = byCategory.reduce((s, r) => s + r.billable, 0);
+  const belowMargin = canSeeCost ? await listItems({ margin: true }) : [];
   const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
 
@@ -113,6 +116,29 @@ export default async function ReportsPage() {
           </table>
           </div>
         </Card>
+
+        {canSeeCost && (
+          <Card title={`Below 20% above cost · ${belowMargin.length} item${belowMargin.length === 1 ? "" : "s"}`} padded={false}>
+            {belowMargin.length === 0 ? (
+              <EmptyState title="Every item with a unit cost is at least 20% above what you paid" />
+            ) : (
+              <table className="data-table">
+                <thead><tr><th>Item</th><th className="text-right">Unit cost</th><th className="text-right">Customer price</th><th className="text-right">Above cost</th><th className="text-right">20% price</th></tr></thead>
+                <tbody>
+                  {belowMargin.map((item) => (
+                    <tr key={item.id}>
+                      <td><Link href={`/items/${item.id}`} className="font-medium hover:text-indigo-600">{item.name}</Link><div className="font-mono text-xs text-slate-500">{item.sku}</div></td>
+                      <td className="text-right tabular-nums">{formatMoney(item.unit_cost)}</td>
+                      <td className="text-right tabular-nums">{formatMoney(item.customer_price)}</td>
+                      <td className="text-right tabular-nums">{markupPercent(item.unit_cost, item.customer_price) ?? "—"}%</td>
+                      <td className="text-right tabular-nums">{formatMoney(minCustomerPrice(item.unit_cost))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+        )}
 
         <Card title="Most used · last 30 days" padded={false}>
           <table className="data-table">

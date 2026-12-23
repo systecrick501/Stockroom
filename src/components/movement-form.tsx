@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "./api";
 import { formatMoney } from "@/lib/format";
+import { belowTargetMargin, minCustomerPrice, projectedUnitCost } from "@/lib/margin";
 
 type Customer = { id: number; name: string };
 type Device = { id: number; asset_tag: string; label: string; customer_id: number | null };
@@ -18,6 +19,7 @@ export function MovementForm({
   itemId,
   onHand,
   unitCost,
+  customerPrice,
   customers,
   devices,
   compact = false,
@@ -26,6 +28,7 @@ export function MovementForm({
   itemId: number;
   onHand: number;
   unitCost: number;
+  customerPrice: number;
   customers: Customer[];
   devices: Device[];
   compact?: boolean;
@@ -42,12 +45,15 @@ export function MovementForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [marginNote, setMarginNote] = useState<string | null>(null);
 
   const after = type === "in" ? onHand + quantity : type === "out" ? onHand - quantity : quantity;
   const receiptAmount = Number(String(receiptTotal).replace(/[$,]/g, "").trim());
   const receiptEach = type === "in" && receiptTotal !== "" && quantity > 0 && Number.isFinite(receiptAmount)
     ? Math.round((receiptAmount / quantity) * 100) / 100
     : null;
+  const nextCost = receiptEach == null ? unitCost : projectedUnitCost(onHand, unitCost, quantity, receiptAmount);
+  const marginWarning = type === "in" && belowTargetMargin(nextCost, customerPrice);
   const visibleDevices = devices.filter((d) => !customerId || d.customer_id === Number(customerId));
 
   async function submit(e: React.FormEvent) {
@@ -55,8 +61,9 @@ export function MovementForm({
     setSaving(true);
     setError(null);
     setDone(null);
+    setMarginNote(null);
     try {
-      const res = await api<{ quantity: number }>(`/api/items/${itemId}/movements`, "POST", {
+      const res = await api<{ quantity: number; below_margin?: boolean; unit_cost?: number; customer_price?: number }>(`/api/items/${itemId}/movements`, "POST", {
         movement_type: type,
         quantity,
         reason,
@@ -66,6 +73,9 @@ export function MovementForm({
         ...(type === "in" && receiptTotal !== "" ? { receipt_total: receiptTotal } : {}),
       });
       setDone(`Saved. ${res.quantity} now on hand.`);
+      if (res.below_margin && res.unit_cost != null && res.customer_price != null) {
+        setMarginNote(`Customer price is below 20% above the new unit cost of ${formatMoney(res.unit_cost)}. ${formatMoney(minCustomerPrice(res.unit_cost))} would cover the usual margin.`);
+      }
       setReason("");
       setReference("");
       setReceiptTotal("");
@@ -137,6 +147,11 @@ export function MovementForm({
               ? `Total paid for this receipt. It is divided by the quantity received. Current unit cost is ${formatMoney(unitCost)}.`
               : `${formatMoney(receiptAmount)} for ${quantity} is ${formatMoney(receiptEach)} each. Current unit cost is ${formatMoney(unitCost)}.`}
           </p>
+          {marginWarning && (
+            <p className="mt-1 text-xs text-amber-700">
+              After this receipt, customer price {formatMoney(customerPrice)} would be below 20% above the new unit cost of {formatMoney(nextCost)}. {formatMoney(minCustomerPrice(nextCost))} would cover the usual margin. You can still record the stock in.
+            </p>
+          )}
         </div>
       )}
 
@@ -186,6 +201,7 @@ export function MovementForm({
 
       {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
       {done && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{done}</p>}
+      {marginNote && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{marginNote}</p>}
       <button className="btn-primary w-full" disabled={saving}>{saving ? "Saving…" : "Record movement"}</button>
     </form>
   );

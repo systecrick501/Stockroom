@@ -8,6 +8,7 @@ import { Badge, Card, Field, PageHeader, StockBadge } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
+import { belowTargetMargin, markupPercent, minCustomerPrice } from "@/lib/margin";
 import { getItem, listMovements } from "@/lib/queries";
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
@@ -38,6 +39,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
             {item.name}
             <StockBadge quantity={item.quantity} threshold={item.reorder_threshold} />
             {item.archived && <Badge>Archived</Badge>}
+            {canSeeCost && belowTargetMargin(item.unit_cost, item.customer_price) && <Badge tone="amber">Below 20%</Badge>}
           </span>
         }
         description={<span className="font-mono">{item.sku}</span>}
@@ -83,6 +85,9 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
               <Field label="Barcode"><span className="font-mono">{item.barcode ?? `${item.sku} (SKU)`}</span></Field>
               {canSeeCost && <Field label="Unit cost">{formatMoney(item.unit_cost)}</Field>}
               <Field label="Customer price">{formatMoney(item.customer_price)}</Field>
+              {canSeeCost && markupPercent(item.unit_cost, item.customer_price) != null && (
+                <Field label="Above cost">{markupPercent(item.unit_cost, item.customer_price)}%</Field>
+              )}
               <Field label="Usual reorder qty">{item.reorder_quantity}</Field>
               <Field label="Halo item ID">{item.halo_item_id ? `#${item.halo_item_id}` : null}</Field>
               <div className="sm:col-span-2">
@@ -90,6 +95,12 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
               </div>
             </dl>
           </Card>
+
+          {canSeeCost && belowTargetMargin(item.unit_cost, item.customer_price) && (
+            <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              Customer price is below 20% above unit cost. {formatMoney(minCustomerPrice(item.unit_cost))} would cover the usual margin. You can still sell at the current price.
+            </p>
+          )}
 
           <Card title={`Movement history (${movements.length})`} padded={false}>
             <MovementTable rows={canSeeCost ? movements : movements.map((m) => ({ ...m, unit_cost: null, receipt_total: null }))} showItem={false} showCost={canSeeCost} />
@@ -99,7 +110,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         <div>
           {canEdit && !item.archived ? (
             <Card title="Record stock movement" className="lg:sticky lg:top-6">
-              <MovementForm itemId={item.id} onHand={item.quantity} unitCost={item.unit_cost} customers={customers} devices={devices} compact />
+              <MovementForm itemId={item.id} onHand={item.quantity} unitCost={item.unit_cost} customerPrice={item.customer_price} customers={customers} devices={devices} compact />
             </Card>
           ) : (
             <Card title="Record stock movement">

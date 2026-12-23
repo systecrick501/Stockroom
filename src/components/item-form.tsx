@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ProductSuggestion } from "@/lib/scan";
+import { formatMoney } from "@/lib/format";
+import { belowTargetMargin, minCustomerPrice } from "@/lib/margin";
 import { api, formValues } from "./api";
 
 type Option = { id: number; name: string };
@@ -40,6 +42,11 @@ export function ItemForm({
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [unitCost, setUnitCost] = useState(item?.unit_cost != null ? String(item.unit_cost) : "");
+  const [customerPrice, setCustomerPrice] = useState(item?.customer_price != null ? String(item.customer_price) : "");
+  const parsedCost = Number(String(unitCost).replace(/[$,]/g, "").trim());
+  const parsedPrice = Number(String(customerPrice).replace(/[$,]/g, "").trim());
+  const marginWarning = Number.isFinite(parsedCost) && Number.isFinite(parsedPrice) && belowTargetMargin(parsedCost, parsedPrice);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -98,13 +105,18 @@ export function ItemForm({
         )}
         <div>
           <label className="field-label" htmlFor="unit_cost">Unit cost (USD)</label>
-          <input id="unit_cost" name="unit_cost" inputMode="decimal" className="input" defaultValue={item?.unit_cost ?? ""} placeholder="0.00" />
+          <input id="unit_cost" name="unit_cost" inputMode="decimal" className="input" value={unitCost} onChange={(e) => setUnitCost(e.target.value)} placeholder="0.00" />
           <p className="mt-1 text-xs text-slate-500">What you paid. Stock in can update this when a later purchase costs something different.</p>
         </div>
         <div>
           <label className="field-label" htmlFor="customer_price">Customer price (USD)</label>
-          <input id="customer_price" name="customer_price" inputMode="decimal" className="input" defaultValue={item?.customer_price ?? ""} placeholder="0.00" />
-          <p className="mt-1 text-xs text-slate-500">The set price charged to customers.</p>
+          <input id="customer_price" name="customer_price" inputMode="decimal" className="input" value={customerPrice} onChange={(e) => setCustomerPrice(e.target.value)} placeholder="0.00" />
+          <p className="mt-1 text-xs text-slate-500">The set price charged to customers. Typical price is 20% above unit cost.</p>
+          {marginWarning && (
+            <p className="mt-1 text-xs text-amber-700">
+              This is below 20% above cost. {formatMoney(minCustomerPrice(parsedCost))} would cover the usual margin. You can still save a lower price.
+            </p>
+          )}
         </div>
         <div>
           <label className="field-label" htmlFor="reorder_threshold">Low-stock alert at or below</label>

@@ -2,6 +2,7 @@ import "server-only";
 import { can, type Viewer } from "./auth";
 import { one, sql, transaction } from "./db";
 import { DEVICE_STATUSES, type DeviceStatus } from "./queries";
+import { belowTargetMargin } from "./margin";
 import { date, decimal, has, integer, oneOf, text, ValidationError } from "./validate";
 
 type Body = Record<string, unknown>;
@@ -138,8 +139,8 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
   const purchasePrice = receiptTotal === null ? null : Math.round((receiptTotal / quantity) * 100) / 100;
 
   return transaction(async (q) => {
-    const [item] = await q<{ quantity: number; unit_cost: number; sku: string; name: string }>(
-      "select quantity, unit_cost::float8 as unit_cost, sku, name from items where id = $1 for update",
+    const [item] = await q<{ quantity: number; unit_cost: number; customer_price: number; sku: string; name: string }>(
+      "select quantity, unit_cost::float8 as unit_cost, customer_price::float8 as customer_price, sku, name from items where id = $1 for update",
       [itemId],
     );
     if (!item) throw new ValidationError("Item not found");
@@ -165,7 +166,13 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
         [deviceId, `${Math.abs(change)} × ${item.name} (${item.sku}) ${change > 0 ? "returned to stock from" : "used on"} this device${reason ? `: ${reason}` : ""}`, viewer.sub, viewer.name],
       );
     }
-    return { id: row.id, quantity: after };
+    return {
+      id: row.id,
+      quantity: after,
+      unit_cost: nextCost,
+      customer_price: item.customer_price,
+      below_margin: belowTargetMargin(nextCost, item.customer_price),
+    };
   });
 }
 
