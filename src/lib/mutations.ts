@@ -1,5 +1,5 @@
 import "server-only";
-import type { Viewer } from "./auth";
+import { can, type Viewer } from "./auth";
 import { one, sql, transaction } from "./db";
 import { DEVICE_STATUSES, type DeviceStatus } from "./queries";
 import { date, decimal, has, integer, oneOf, text, ValidationError } from "./validate";
@@ -50,6 +50,48 @@ export async function createItem(body: Body, viewer: Viewer) {
       );
     }
     return { id: row.id };
+  });
+}
+
+/**
+ * Deletes an item. Inventory managers can delete an item that was never used; its own "Initial stock"
+ * entry goes with it. Admins can delete any item, including checkout lines and stock history.
+ */
+export async function deleteItem(id: number, viewer: Viewer) {
+  return transaction(async (q) => {
+    const [item] = await q<{ name: string }>(
+      "select name from items where id = $1 for update",
+      [id],
+    );
+    if (!item) throw new ValidationError("Item not found");
+    const [used] = await q<{ checkouts: number; movements: number }>(
+      `select (select count(*)::int from checkout_lines where item_id = $1) as checkouts,
+              (select count(*)::int from stock_movements where item_id = $1 and reason <> 'Initial stock') as movements`,
+      [id],
+    );
+    const admin = can(viewer, "admin");
+    if (!admin && (used.checkouts || used.movements)) {
+      throw new ValidationError(`${item.name} has checkout or stock history, so it can't be deleted. Archive it instead to hide it and keep the history.`);
+    }
+    if (admin) {
+      const sessions = await q<{ session_id: number }>(
+        "select distinct session_id from checkout_lines where item_id = $1",
+        [id],
+      );
+      await q("delete from checkout_lines where item_id = $1", [id]);
+      for (const session of sessions) {
+        await q(
+          `delete from checkout_sessions
+           where id = $1
+             and loaner_device_id is null
+             and not exists (select 1 from checkout_lines where session_id = $1)`,
+          [session.session_id],
+        );
+      }
+    }
+    await q("delete from stock_movements where item_id = $1", [id]);
+    await q("delete from items where id = $1", [id]);
+    return { id };
   });
 }
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArchiveButton } from "@/components/archive-button";
+import { DeleteItemButton } from "@/components/delete-item-button";
 import { MovementForm } from "@/components/movement-form";
 import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, Field, PageHeader, StockBadge } from "@/components/ui";
@@ -44,6 +45,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
             <Link href={`/labels?items=${item.id}`} className="btn-secondary">Print label</Link>
             {canEdit && <Link href={`/items/${item.id}/edit`} className="btn-secondary">Edit</Link>}
             {canEdit && <ArchiveButton itemId={item.id} archived={item.archived} />}
+            {canEdit && <DeleteItemButton itemId={item.id} name={item.name} quantity={item.quantity} admin={can(viewer, "admin")} />}
           </>
         }
       />
