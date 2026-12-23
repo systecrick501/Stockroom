@@ -1,4 +1,5 @@
 import "server-only";
+import { assetTagOrderSql } from "./asset-tag-order";
 import { one, sql } from "./db";
 import { getTargetMarkupPercent } from "./margin-settings";
 
@@ -269,7 +270,7 @@ export async function listDevices(filter: DeviceFilter = {}): Promise<DeviceRow[
   if (filter.warranty) {
     where.push("d.warranty_expires is not null and d.warranty_expires < current_date and d.status <> 'retired'");
   }
-  return sql<DeviceRow>(`${DEVICE_SELECT} where ${where.join(" and ")} order by d.asset_tag`, params);
+  return sql<DeviceRow>(`${DEVICE_SELECT} where ${where.join(" and ")} order by ${assetTagOrderSql("d.asset_tag")}`, params);
 }
 
 export async function getDevice(id: number): Promise<DeviceRow | null> {
@@ -291,7 +292,7 @@ export async function listReplacementCandidates(
          d.status <> 'retired'
          and not exists (select 1 from devices other where other.replaced_by_id = d.id)
        ))
-     order by d.asset_tag`,
+     order by ${assetTagOrderSql("d.asset_tag")}`,
     [excludeId, customerId, keepId ?? null],
   );
 }

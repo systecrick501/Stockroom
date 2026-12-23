@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DeviceNoteForm, DeviceReplacementForm, DeviceStatusForm, NinjaPushButton } from "@/components/device-actions";
+import { DevicePhotos } from "@/components/device-photos";
 import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, DEVICE_STATUS_TONE, Field, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
@@ -8,6 +9,8 @@ import { getIntegrationSettings } from "@/lib/integrations";
 import { NINJA_WRITES_AVAILABLE, ninjaWriteAllowed } from "@/lib/integration-mode";
 import { assetTagField, ninjaStatus } from "@/lib/ninja";
 import { formatDate, formatDateTime, STATUS_LABELS } from "@/lib/format";
+import { canManageDevicePhotos } from "@/lib/device-photo-rules";
+import { listDevicePhotos } from "@/lib/device-photos";
 import { deviceEvents, getDevice, listMovements, listReplacementCandidates } from "@/lib/queries";
 
 export default async function DevicePage({ params }: { params: Promise<{ id: string }> }) {
@@ -15,10 +18,11 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
   const id = Number((await params).id);
   const device = Number.isInteger(id) ? await getDevice(id) : null;
   if (!device) notFound();
-  const [events, parts, candidates] = await Promise.all([
+  const [events, parts, candidates, photos] = await Promise.all([
     deviceEvents(id),
     listMovements({ deviceId: id, limit: 200 }),
     listReplacementCandidates(device.customer_id, device.id, device.replaced_by_id),
+    listDevicePhotos(id),
   ]);
   const canEdit = can(viewer, "manage_assets");
   const modes = await getIntegrationSettings();
@@ -88,6 +92,10 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
               </Field>
               <div className="sm:col-span-3"><Field label="Notes">{device.notes}</Field></div>
             </dl>
+          </Card>
+
+          <Card title="Photos">
+            <DevicePhotos deviceId={device.id} photos={photos} canManage={canManageDevicePhotos(viewer.role)} />
           </Card>
 
           <Card title="History">

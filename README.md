@@ -32,7 +32,7 @@ cp .env.example .env    # optional; Compose has the same defaults
 docker compose up --build
 ```
 
-The app listens on http://localhost:3000 and stores data in the `stockroom-pg` volume. The container runs
+The app listens on http://localhost:3000 and stores data in the `stockroom-pg` volume. Device photos are files in the `stockroom-photos` volume. The container runs
 `scripts/migrate.mjs` on start, then the Next.js standalone server. Change `POSTGRES_PASSWORD` before any
 shared deploy. Set `STOCKROOM_ENCRYPTION_KEY` in `.env` to connect Halo or NinjaOne from Settings.
 Label QR codes link to the address you print from; set `STOCKROOM_PUBLIC_URL` to fix it.

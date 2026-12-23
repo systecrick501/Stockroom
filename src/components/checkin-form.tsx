@@ -5,6 +5,7 @@ import { Camera, CameraOff, Minus, Plus, RotateCcw, Search } from "lucide-react"
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { CheckinPhotos, type CheckinPhotoDevice } from "./checkin-photos";
 import { matchCheckoutQuery } from "@/lib/checkout-rules";
 
 const SAME_CODE_MS = 1500;
@@ -24,10 +25,12 @@ export function CheckinForm({
   sessionId,
   lines,
   loaner,
+  photoDevices = [],
 }: {
   sessionId: number;
   lines: Line[];
   loaner?: LoanerInfo | null;
+  photoDevices?: CheckinPhotoDevice[];
 }) {
   const router = useRouter();
   const [returned, setReturned] = useState<Record<number, number>>(
@@ -299,6 +302,7 @@ export function CheckinForm({
       )}
 
       <div className="min-w-0 space-y-4">
+        <CheckinPhotos sessionId={sessionId} devices={photoDevices} />
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
         {status && !error && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{status}</p>}
         {choices.length > 0 && (

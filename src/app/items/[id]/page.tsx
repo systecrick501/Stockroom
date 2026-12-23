@@ -10,6 +10,7 @@ import { sql } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
 import { belowTargetMargin, formatMarkupPercent, markupPercent, minCustomerPrice } from "@/lib/margin";
 import { getTargetMarkupPercent } from "@/lib/margin-settings";
+import { assetTagOrderSql } from "@/lib/asset-tag-order";
 import { getItem, listMovements } from "@/lib/queries";
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +27,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
     canEdit
       ? sql<{ id: number; asset_tag: string; label: string; customer_id: number | null }>(
           `select id, asset_tag, trim(make || ' ' || model) as label, customer_id from devices
-           where status <> 'retired' order by asset_tag`,
+           where status <> 'retired' order by ${assetTagOrderSql("asset_tag")}`,
         )
       : [],
     canSeeCost ? getTargetMarkupPercent() : Promise.resolve(20),
