@@ -1,5 +1,8 @@
 export type ReportSearch = Record<string, string | undefined>;
 
+export const REPORT_KINDS = ["stock-levels", "low-stock", "movements", "devices", "margin"] as const;
+export type ReportKind = (typeof REPORT_KINDS)[number];
+
 export type ReportFilters = {
   q?: string;
   from?: string;
@@ -28,9 +31,10 @@ function date(value: string | undefined): string | undefined {
   return value && DATE.test(value) ? value : undefined;
 }
 
-/** True when the reports page was opened with no filter choices yet. */
-export function reportFiltersUnset(search: ReportSearch): boolean {
-  return Object.values(search).every((value) => !value);
+export function parseReportKind(value: string | undefined, canSeeCost: boolean): ReportKind | null {
+  if (!value || !(REPORT_KINDS as readonly string[]).includes(value)) return null;
+  if (value === "margin" && !canSeeCost) return null;
+  return value as ReportKind;
 }
 
 export function defaultReportDates(now = new Date()): { from: string; to: string } {
@@ -40,8 +44,13 @@ export function defaultReportDates(now = new Date()): { from: string; to: string
   };
 }
 
-export function parseReportFilters(search: ReportSearch, now = new Date()): ReportFilters {
-  const defaults = reportFiltersUnset(search) ? defaultReportDates(now) : { from: undefined, to: undefined };
+export function parseReportFilters(
+  search: ReportSearch,
+  now = new Date(),
+  options: { defaultDates?: boolean } = {},
+): ReportFilters {
+  const datesMissing = search.from === undefined && search.to === undefined;
+  const defaults = options.defaultDates && datesMissing ? defaultReportDates(now) : { from: undefined, to: undefined };
   const movementType = search.type && TYPES.has(search.type) ? (search.type as ReportFilters["movementType"]) : undefined;
   const deviceStatus = search.status && STATUSES.has(search.status) ? search.status : undefined;
   return {
@@ -84,4 +93,40 @@ export function reportQuery(filters: ReportFilters, extra: Record<string, string
 
 export function usageMovementType(filters: ReportFilters): "in" | "out" | "adjust" {
   return filters.movementType ?? "out";
+}
+
+export function reportExportHref(kind: ReportKind, filters: ReportFilters, canSeeCost: boolean): string {
+  if (kind === "devices") {
+    const params = new URLSearchParams();
+    if (filters.q) params.set("q", filters.q);
+    if (filters.customerId) params.set("customer", String(filters.customerId));
+    if (filters.deviceStatus) params.set("status", filters.deviceStatus);
+    if (filters.deviceType) params.set("type", filters.deviceType);
+    if (filters.warranty) params.set("warranty", "1");
+    const query = params.toString();
+    return `/api/export/devices${query ? `?${query}` : ""}`;
+  }
+  if (kind === "movements") {
+    return `/api/export/movements${reportQuery({
+      ...filters,
+      deviceStatus: undefined,
+      deviceType: undefined,
+      warranty: false,
+      low: false,
+      margin: false,
+    })}`;
+  }
+  const stock = {
+    ...filters,
+    from: undefined,
+    to: undefined,
+    customerId: undefined,
+    movementType: undefined,
+    deviceStatus: undefined,
+    deviceType: undefined,
+    warranty: false,
+    low: kind === "low-stock" || filters.low,
+    margin: canSeeCost && (kind === "margin" || filters.margin),
+  };
+  return `/api/export/${kind === "low-stock" ? "low-stock" : "stock-levels"}${reportQuery(stock)}`;
 }
