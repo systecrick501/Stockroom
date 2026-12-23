@@ -38,6 +38,7 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
         title={
           <span className="flex flex-wrap items-center gap-3">
             <span className="font-mono">{device.asset_tag}</span>
+            {device.hostname.trim() ? <span className="font-mono text-lg text-slate-600">{device.hostname}</span> : null}
             <Badge tone={DEVICE_STATUS_TONE[device.status]}>{STATUS_LABELS[device.status]}</Badge>
             {device.halo_asset_id && <Badge tone="indigo">Halo #{device.halo_asset_id}</Badge>}
             {device.ninja_device_id && (

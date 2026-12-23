@@ -4,6 +4,7 @@ import type { IScannerControls } from "@zxing/browser";
 import { Camera, CameraOff, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { deviceChoiceLabel } from "@/lib/device-label";
 import { api } from "./api";
 
 const SAME_CODE_MS = 1500;
@@ -239,7 +240,7 @@ export function CheckoutForm({
                     >
                       <option value="">No loaner device (accessories only)</option>
                       {loanerDevices.map((d) => (
-                        <option key={d.id} value={d.id}>{d.asset_tag}{d.label ? ` · ${d.label}` : ""}</option>
+                        <option key={d.id} value={d.id}>{deviceChoiceLabel(d.asset_tag, d.label)}</option>
                       ))}
                     </select>
                   </div>
@@ -266,7 +267,7 @@ export function CheckoutForm({
                 <select id="checkout-device" className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
                   <option value="">No device</option>
                   {visibleDevices.map((d) => (
-                    <option key={d.id} value={d.id}>{d.asset_tag}{d.label ? ` · ${d.label}` : ""}</option>
+                    <option key={d.id} value={d.id}>{deviceChoiceLabel(d.asset_tag, d.label)}</option>
                   ))}
                 </select>
               </div>

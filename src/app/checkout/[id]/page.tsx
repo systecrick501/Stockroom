@@ -4,6 +4,7 @@ import { CheckinForm } from "@/components/checkin-form";
 import { Badge, Card, Field, PageHeader, ReadOnlyNotice } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { getCheckoutSession } from "@/lib/checkout";
+import { deviceChoiceLabel } from "@/lib/device-label";
 import { formatDate, formatDateTime } from "@/lib/format";
 
 export default async function CheckoutSessionPage({ params }: { params: Promise<{ id: string }> }) {
@@ -48,7 +49,9 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
             </Field>
           )}
           {session.due_date && <Field label="Expected return">{formatDate(session.due_date)}</Field>}
-          <Field label={session.kind === "loan" ? "Covered device" : "Device"}>{session.asset_tag}</Field>
+          <Field label={session.kind === "loan" ? "Covered device" : "Device"}>
+            {session.asset_tag ? deviceChoiceLabel(session.asset_tag, session.hostname) : null}
+          </Field>
           <Field label="Reason">{session.reason}</Field>
           {!open && <Field label="Checked in by">{session.checked_in_by_name}</Field>}
           {!open && <Field label="Checked in">{formatDateTime(session.checked_in_at)}</Field>}
@@ -67,7 +70,7 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
             }
             photoDevices={[
               ...(session.device_id && session.asset_tag
-                ? [{ id: session.device_id, asset_tag: session.asset_tag, label: null }]
+                ? [{ id: session.device_id, asset_tag: session.asset_tag, label: session.hostname }]
                 : []),
               ...(session.loaner_device_id && session.loaner_asset_tag && session.loaner_device_id !== session.device_id
                 ? [{ id: session.loaner_device_id, asset_tag: session.loaner_asset_tag, label: session.loaner_label }]

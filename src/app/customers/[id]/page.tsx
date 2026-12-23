@@ -6,6 +6,7 @@ import { MovementTable } from "@/components/movement-table";
 import { Badge, Card, DEVICE_STATUS_TONE, EmptyState, Field, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { listCheckoutSessions } from "@/lib/checkout";
+import { deviceChoiceLabel } from "@/lib/device-label";
 import { formatDate, STATUS_LABELS } from "@/lib/format";
 import { getCustomer, listDevices, listMovements } from "@/lib/queries";
 
@@ -104,8 +105,10 @@ export default async function CustomerPage({
                       {s.kind === "loan" && <span className="ml-2"><Badge tone="indigo">Loan</Badge></span>}
                     </td>
                     <td className="text-slate-600">
-                      {s.loaner_asset_tag && <span className="font-mono font-medium text-slate-800">{s.loaner_asset_tag}</span>}
-                      {s.loaner_asset_tag && s.quantity_out > 0 && " + "}
+                      {s.loaner_asset_tag && <span className="font-mono font-medium text-slate-800">{deviceChoiceLabel(s.loaner_asset_tag, s.loaner_label)}</span>}
+                      {s.loaner_asset_tag && s.asset_tag && " · "}
+                      {s.asset_tag && <span className="font-mono font-medium text-slate-800">{deviceChoiceLabel(s.asset_tag, s.hostname)}</span>}
+                      {(s.loaner_asset_tag || s.asset_tag) && s.quantity_out > 0 && " + "}
                       {s.quantity_out > 0 && `${s.quantity_out} stock unit${s.quantity_out === 1 ? "" : "s"}`}
                     </td>
                     <td className="text-slate-600">{s.due_date ? formatDate(s.due_date) : "—"}</td>

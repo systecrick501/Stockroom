@@ -40,6 +40,7 @@ export type MovementRow = {
   customer_name: string | null;
   device_id: number | null;
   asset_tag: string | null;
+  hostname: string | null;
   user_name: string;
   created_at: string;
 };
@@ -159,7 +160,7 @@ export async function lowStockItems(): Promise<ItemRow[]> {
 
 const MOVEMENT_SELECT = `
   select m.id, m.item_id, i.sku, i.name as item_name, m.movement_type, m.quantity_change, m.quantity_after,
-         m.reason, m.reference, m.unit_cost::float8 as unit_cost, m.receipt_total::float8 as receipt_total, m.customer_id, c.name as customer_name, m.device_id, d.asset_tag, m.user_name,
+         m.reason, m.reference, m.unit_cost::float8 as unit_cost, m.receipt_total::float8 as receipt_total, m.customer_id, c.name as customer_name, m.device_id, d.asset_tag, nullif(trim(d.hostname), '') as hostname, m.user_name,
          m.created_at::text
   from stock_movements m
   join items i on i.id = m.item_id

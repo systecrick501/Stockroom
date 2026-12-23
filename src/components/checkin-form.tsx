@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { CheckinPhotos, type CheckinPhotoDevice } from "./checkin-photos";
 import { matchCheckoutQuery } from "@/lib/checkout-rules";
+import { deviceChoiceLabel } from "@/lib/device-label";
 
 const SAME_CODE_MS = 1500;
 
@@ -412,8 +413,8 @@ export function CheckinForm({
                   onChange={(e) => setReturnLoaner(e.target.checked)}
                 />
                 <span>
-                  Return loaner device <strong className="font-mono">{loaner.asset_tag}</strong>
-                  {loaner.label ? ` (${loaner.label})` : ""} to <strong>In stock</strong>
+                  Return loaner device <strong className="font-mono">{deviceChoiceLabel(loaner.asset_tag, loaner.label)}</strong>
+                  {" "}to <strong>In stock</strong>
                 </span>
               </label>
             )}

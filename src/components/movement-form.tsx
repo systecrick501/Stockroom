@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api } from "./api";
+import { deviceChoiceLabel } from "@/lib/device-label";
 import { formatMoney } from "@/lib/format";
 import { belowTargetMargin, DEFAULT_TARGET_MARKUP_PERCENT, formatMarkupPercent, minCustomerPrice, projectedUnitCost } from "@/lib/margin";
 
@@ -195,7 +196,7 @@ export function MovementForm({
               <label className="field-label" htmlFor={`dev-${itemId}`}>Customer device (optional)</label>
               <select id={`dev-${itemId}`} className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
                 <option value="">Not tied to a device</option>
-                {visibleDevices.map((d) => <option key={d.id} value={d.id}>{d.asset_tag} · {d.label}</option>)}
+                {visibleDevices.map((d) => <option key={d.id} value={d.id}>{deviceChoiceLabel(d.asset_tag, d.label)}</option>)}
               </select>
             </div>
           )}
