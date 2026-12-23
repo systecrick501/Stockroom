@@ -114,7 +114,10 @@ export default async function DevicePage({ params }: { params: Promise<{ id: str
 
           {parts.length > 0 && (
             <Card title="Parts used from stock" padded={false}>
-              <MovementTable rows={parts} />
+              <MovementTable
+                rows={can(viewer, "manage_items") ? parts : parts.map((m) => ({ ...m, unit_cost: null, receipt_total: null }))}
+                showCost={can(viewer, "manage_items")}
+              />
             </Card>
           )}
         </div>

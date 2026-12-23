@@ -147,7 +147,10 @@ export default async function CustomerPage({
       </Card>
 
       <Card title="Stock issued to this customer" padded={false}>
-        <MovementTable rows={movements} />
+        <MovementTable
+          rows={can(viewer, "manage_items") ? movements : movements.map((m) => ({ ...m, unit_cost: null, receipt_total: null }))}
+          showCost={can(viewer, "manage_items")}
+        />
       </Card>
     </>
   );

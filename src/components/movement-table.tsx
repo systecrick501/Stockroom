@@ -4,7 +4,7 @@ import type { MovementRow } from "@/lib/queries";
 import { MovementBadge } from "./movement-badge";
 import { EmptyState } from "./ui";
 
-export function MovementTable({ rows, showItem = true }: { rows: MovementRow[]; showItem?: boolean }) {
+export function MovementTable({ rows, showItem = true, showCost = false }: { rows: MovementRow[]; showItem?: boolean; showCost?: boolean }) {
   if (rows.length === 0) return <EmptyState title="No stock movements yet" />;
   return (
     <div className="overflow-x-auto">
@@ -39,9 +39,9 @@ export function MovementTable({ rows, showItem = true }: { rows: MovementRow[]; 
               <td className="max-w-xs">
                 <div className="truncate">{m.reason || <span className="text-slate-400">—</span>}</div>
                 {m.reference && <div className="font-mono text-xs text-slate-500">{m.reference}</div>}
-                {m.receipt_total != null && m.unit_cost != null ? (
+                {showCost && m.receipt_total != null && m.unit_cost != null ? (
                   <div className="text-xs text-slate-500">Receipt {formatMoney(m.receipt_total)} · {formatMoney(m.unit_cost)} each</div>
-                ) : m.unit_cost != null ? (
+                ) : showCost && m.unit_cost != null ? (
                   <div className="text-xs text-slate-500">Paid {formatMoney(m.unit_cost)} each</div>
                 ) : null}
               </td>

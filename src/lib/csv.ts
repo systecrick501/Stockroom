@@ -27,7 +27,7 @@ export const REPORTS = {
 
 export type ReportKey = keyof typeof REPORTS;
 
-export async function buildReport(report: ReportKey, params: URLSearchParams): Promise<string> {
+export async function buildReport(report: ReportKey, params: URLSearchParams, includeCost = false): Promise<string> {
   switch (report) {
     case "stock-levels":
     case "low-stock": {
@@ -41,8 +41,7 @@ export async function buildReport(report: ReportKey, params: URLSearchParams): P
         ["Reorder threshold", (r) => r.reorder_threshold],
         ["Reorder quantity", (r) => r.reorder_quantity],
         ["Suggested order", (r) => Math.max(r.reorder_quantity, r.reorder_threshold - r.quantity + 1, 0)],
-        ["Unit cost", (r) => r.unit_cost.toFixed(2)],
-        ["Stock value", (r) => (r.unit_cost * r.quantity).toFixed(2)],
+        ...(includeCost ? [["Unit cost", (r) => r.unit_cost.toFixed(2)], ["Stock value", (r) => (r.unit_cost * r.quantity).toFixed(2)]] as [string, (r: (typeof rows)[number]) => unknown][] : []),
         ["Customer price", (r) => r.customer_price.toFixed(2)],
         ["Value at customer price", (r) => (r.customer_price * r.quantity).toFixed(2)],
         ["Barcode", (r) => r.barcode],
@@ -65,8 +64,7 @@ export async function buildReport(report: ReportKey, params: URLSearchParams): P
         ["Quantity after", (r) => r.quantity_after],
         ["Reason", (r) => r.reason],
         ["Reference", (r) => r.reference],
-        ["Receipt total", (r) => (r.receipt_total == null ? "" : r.receipt_total.toFixed(2))],
-        ["Unit cost", (r) => (r.unit_cost == null ? "" : r.unit_cost.toFixed(2))],
+        ...(includeCost ? [["Receipt total", (r) => (r.receipt_total == null ? "" : r.receipt_total.toFixed(2))], ["Unit cost", (r) => (r.unit_cost == null ? "" : r.unit_cost.toFixed(2))]] as [string, (r: (typeof rows)[number]) => unknown][] : []),
         ["Customer", (r) => r.customer_name],
         ["Device", (r) => r.asset_tag],
         ["User", (r) => r.user_name],

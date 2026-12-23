@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { MovementTable } from "@/components/movement-table";
 import { Card, PageHeader } from "@/components/ui";
-import { pageViewer } from "@/lib/auth";
+import { can, pageViewer } from "@/lib/auth";
 import { listMovements } from "@/lib/queries";
 
 export default async function MovementsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  await pageViewer();
+  const viewer = await pageViewer();
   const sp = await searchParams;
   const filter = { q: sp.q?.trim() || undefined, type: sp.type || undefined, from: sp.from || undefined, to: sp.to || undefined };
   const rows = await listMovements({ ...filter, limit: 500 });
@@ -36,7 +36,10 @@ export default async function MovementsPage({ searchParams }: { searchParams: Pr
         </div>
       </form>
       <Card padded={false}>
-        <MovementTable rows={rows} />
+        <MovementTable
+          rows={can(viewer, "manage_items") ? rows : rows.map((m) => ({ ...m, unit_cost: null, receipt_total: null }))}
+          showCost={can(viewer, "manage_items")}
+        />
       </Card>
       {rows.length === 500 && <p className="mt-3 text-xs text-slate-500">Showing the latest 500. Narrow the dates or export CSV for more.</p>}
     </>
