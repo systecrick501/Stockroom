@@ -98,6 +98,7 @@ export function DeviceForm({
             <select id="status" name="status" className="input" defaultValue="active">
               <option value="active">Active</option>
               <option value="in_repair">In repair</option>
+              <option value="out_for_warranty">Out for warranty</option>
               <option value="in_stock">In stock</option>
               <option value="loaned">Loaned</option>
               {!replaces && <option value="retired">Retired</option>}
