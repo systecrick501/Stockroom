@@ -33,7 +33,7 @@ export function MovementTable({ rows, showItem = true, showCost = false }: { row
               )}
               <td><MovementBadge type={m.movement_type} withLabel /></td>
               <td className={`text-right font-semibold tabular-nums ${m.quantity_change > 0 ? "text-emerald-600" : "text-slate-800"}`}>
-                {signed(m.quantity_change)}
+                {m.movement_type === "transfer" ? (m.transfer_quantity ?? 0) : signed(m.quantity_change)}
               </td>
               <td className="text-right tabular-nums text-slate-500">{m.quantity_after}</td>
               <td className="max-w-xs">

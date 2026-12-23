@@ -12,31 +12,41 @@ import { deviceChoiceLabel } from "@/lib/device-label";
 const SAME_CODE_MS = 1500;
 
 type Line = {
+  id: number;
   item_id: number;
   sku: string;
   name: string;
   barcode: string | null;
   quantity_out: number;
   quantity_returned: number;
+  source_name: string;
 };
 
+type Extra = { item_id: number; sku: string; name: string; quantity_used: number };
+type Car = { id: number; name: string };
 type LoanerInfo = { id: number; asset_tag: string; label: string | null };
 
 export function CheckinForm({
   sessionId,
   lines,
+  cars = [],
+  carLocationId = null,
   loaner,
   photoDevices = [],
 }: {
   sessionId: number;
   lines: Line[];
+  cars?: Car[];
+  carLocationId?: number | null;
   loaner?: LoanerInfo | null;
   photoDevices?: CheckinPhotoDevice[];
 }) {
   const router = useRouter();
   const [returned, setReturned] = useState<Record<number, number>>(
-    Object.fromEntries(lines.map((line) => [line.item_id, 0])),
+    Object.fromEntries(lines.map((line) => [line.id, 0])),
   );
+  const [extras, setExtras] = useState<Extra[]>([]);
+  const [carId, setCarId] = useState(carLocationId ? String(carLocationId) : "");
   const [returnLoaner, setReturnLoaner] = useState(Boolean(loaner));
   const [query, setQuery] = useState("");
   const [choices, setChoices] = useState<Line[]>([]);
@@ -67,10 +77,23 @@ export function CheckinForm({
     setChoices([]);
     setError(null);
     setReturned((current) => {
-      const next = Math.min(line.quantity_out, (current[line.item_id] ?? 0) + 1);
-      return { ...current, [line.item_id]: next };
+      const next = Math.min(line.quantity_out, (current[line.id] ?? 0) + 1);
+      return { ...current, [line.id]: next };
     });
     setStatus(`Returning ${line.name}`);
+  }, []);
+
+  const addExtra = useCallback((item: { id: number; sku?: string; name: string }) => {
+    setChoices([]);
+    setError(null);
+    setExtras((current) => {
+      const existing = current.find((row) => row.item_id === item.id);
+      if (existing) {
+        return current.map((row) => row.item_id === item.id ? { ...row, quantity_used: row.quantity_used + 1 } : row);
+      }
+      return [...current, { item_id: item.id, sku: item.sku ?? "", name: item.name, quantity_used: 1 }];
+    });
+    setStatus(`${item.name} will be recorded as used. Units come off the car first; if the car does not have them, they come from the warehouse.`);
   }, []);
 
   const addCode = useCallback(async (code: string) => {
@@ -86,23 +109,32 @@ export function CheckinForm({
       return;
     }
     try {
-      const result = await api<{ item: { id: number; name: string } | null; matches: { name: string }[] }>(
+      const result = await api<{ item: { id: number; sku: string; name: string } | null; matches: { id: number; sku: string; name: string }[] }>(
         `/api/checkout/lookup?code=${encodeURIComponent(code)}`,
         "GET",
       );
       const line = result.item ? lines.find((row) => row.item_id === result.item!.id) : undefined;
+      if (result.item && line) {
+        bump(line);
+        return;
+      }
       if (result.item && !line) {
-        setChoices([]);
-        setError(`${result.item.name} was not on this checkout.`);
+        addExtra(result.item);
+        return;
+      }
+      if (result.matches.length === 1) {
+        const matchLine = lines.find((row) => row.item_id === result.matches[0].id);
+        if (matchLine) bump(matchLine);
+        else addExtra(result.matches[0]);
         return;
       }
       setChoices([]);
-      setError(result.matches.length > 0 ? "None of those items are on this checkout." : "No matching item on this checkout.");
+      setError(result.matches.length > 0 ? "Several items match. Type more of the name, SKU, or barcode." : "No matching item.");
     } catch (err) {
       setChoices([]);
       setError((err as Error).message);
     }
-  }, [bump, lines]);
+  }, [addExtra, bump, lines]);
 
   const addCodeRef = useRef(addCode);
   addCodeRef.current = addCode;
@@ -158,19 +190,19 @@ export function CheckinForm({
 
   useEffect(() => stopCamera, [stopCamera]);
 
-  function setQty(itemId: number, quantityOut: number, value: number) {
+  function setQty(lineId: number, quantityOut: number, value: number) {
     const next = Number.isFinite(value) ? Math.max(0, Math.min(quantityOut, Math.trunc(value))) : 0;
-    setReturned((current) => ({ ...current, [itemId]: next }));
+    setReturned((current) => ({ ...current, [lineId]: next }));
   }
 
   function returnAll() {
-    setReturned(Object.fromEntries(lines.map((line) => [line.item_id, line.quantity_out])));
+    setReturned(Object.fromEntries(lines.map((line) => [line.id, line.quantity_out])));
     setStatus("Marked all items as returned.");
     setError(null);
   }
 
   function markAllUsed() {
-    setReturned(Object.fromEntries(lines.map((line) => [line.item_id, 0])));
+    setReturned(Object.fromEntries(lines.map((line) => [line.id, 0])));
     setStatus("Marked all items as used (0 returned).");
     setError(null);
   }
@@ -182,7 +214,9 @@ export function CheckinForm({
     try {
       await api(`/api/checkout/${sessionId}/checkin`, "POST", {
         return_loaner: loaner ? returnLoaner : false,
-        lines: lines.map((line) => ({ item_id: line.item_id, quantity_returned: returned[line.item_id] ?? 0 })),
+        car_location_id: carId || null,
+        lines: lines.map((line) => ({ id: line.id, item_id: line.item_id, quantity_returned: returned[line.id] ?? 0 })),
+        extras: extras.map((extra) => ({ item_id: extra.item_id, quantity_used: extra.quantity_used })),
       });
       router.refresh();
     } catch (err) {
@@ -192,13 +226,13 @@ export function CheckinForm({
   }
 
   const totalOut = lines.reduce((sum, line) => sum + line.quantity_out, 0);
-  const totalReturned = lines.reduce((sum, line) => sum + (returned[line.item_id] ?? 0), 0);
-  const totalUsed = totalOut - totalReturned;
+  const totalReturned = lines.reduce((sum, line) => sum + (returned[line.id] ?? 0), 0);
+  const extraUsed = extras.reduce((sum, extra) => sum + extra.quantity_used, 0);
+  const totalUsed = totalOut - totalReturned + extraUsed;
 
   return (
-    <div className={lines.length > 0 ? "grid grid-cols-1 gap-6 lg:grid-cols-2" : "max-w-xl space-y-4"}>
-      {lines.length > 0 && (
-        <div className="min-w-0 space-y-4">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="min-w-0 space-y-4">
           <div className="card overflow-hidden">
             <div className="border-b border-slate-100 p-4">
               <label className="field-label" htmlFor="checkin-item-search">Quick pick &amp; scan</label>
@@ -210,7 +244,7 @@ export function CheckinForm({
                     id="checkin-item-search"
                     type="search"
                     className="input pl-9"
-                    placeholder="Search items on this checkout, or scan barcode…"
+                    placeholder="Search items, or scan a used item that was not checked out…"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
@@ -269,10 +303,10 @@ export function CheckinForm({
                 </li>
               ) : (
                 filteredLines.map((line) => {
-                  const qty = returned[line.item_id] ?? 0;
+                  const qty = returned[line.id] ?? 0;
                   const full = qty >= line.quantity_out;
                   return (
-                    <li key={line.item_id}>
+                    <li key={line.id}>
                       <button
                         type="button"
                         disabled={saving || full}
@@ -282,7 +316,7 @@ export function CheckinForm({
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium text-slate-900">{line.name}</div>
                           <div className="font-mono text-xs text-slate-500">
-                            {line.sku} · {qty} / {line.quantity_out} returning
+                            {line.sku} · {line.source_name} · {qty} / {line.quantity_out} returning
                           </div>
                         </div>
                         <span
@@ -299,8 +333,7 @@ export function CheckinForm({
               )}
             </ul>
           </div>
-        </div>
-      )}
+      </div>
 
       <div className="min-w-0 space-y-4">
         <CheckinPhotos sessionId={sessionId} devices={photoDevices} />
@@ -314,7 +347,7 @@ export function CheckinForm({
             </div>
             <ul className="divide-y divide-slate-100">
               {choices.map((line) => (
-                <li key={line.item_id}>
+                <li key={line.id}>
                   <button
                     type="button"
                     className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left hover:bg-slate-50"
@@ -360,13 +393,13 @@ export function CheckinForm({
           {lines.length > 0 && (
             <ul className="divide-y divide-slate-100">
               {lines.map((line) => {
-                const qty = returned[line.item_id] ?? 0;
+                const qty = returned[line.id] ?? 0;
                 return (
-                  <li key={line.item_id} className="flex items-center gap-3 px-5 py-3">
+                  <li key={line.id} className="flex items-center gap-3 px-5 py-3">
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium text-slate-900">{line.name}</div>
                       <div className="font-mono text-xs text-slate-500">
-                        {line.sku} · Taken: {line.quantity_out} · Used: {line.quantity_out - qty}
+                        {line.sku} · {line.source_name} · Taken: {line.quantity_out} · Used: {line.quantity_out - qty}
                       </div>
                     </div>
                     <div className="flex items-center gap-1">
@@ -375,7 +408,7 @@ export function CheckinForm({
                         className="btn-secondary px-2 py-1.5"
                         aria-label={`Decrease returned quantity for ${line.name}`}
                         disabled={saving || qty <= 0}
-                        onClick={() => setQty(line.item_id, line.quantity_out, qty - 1)}
+                        onClick={() => setQty(line.id, line.quantity_out, qty - 1)}
                       >
                         <Minus className="h-3.5 w-3.5" />
                       </button>
@@ -386,14 +419,14 @@ export function CheckinForm({
                         className="input w-16 text-center tabular-nums"
                         aria-label={`Returned quantity for ${line.name}`}
                         value={qty}
-                        onChange={(e) => setQty(line.item_id, line.quantity_out, Number(e.target.value))}
+                        onChange={(e) => setQty(line.id, line.quantity_out, Number(e.target.value))}
                       />
                       <button
                         type="button"
                         className="btn-secondary px-2 py-1.5"
                         aria-label={`Increase returned quantity for ${line.name}`}
                         disabled={saving || qty >= line.quantity_out}
-                        onClick={() => setQty(line.item_id, line.quantity_out, qty + 1)}
+                        onClick={() => setQty(line.id, line.quantity_out, qty + 1)}
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
@@ -403,7 +436,52 @@ export function CheckinForm({
               })}
             </ul>
           )}
-          <div className="border-t border-slate-100 p-4">
+          <div className="border-t border-slate-100 p-4 space-y-3">
+            <div>
+              <label className="field-label" htmlFor="checkin-car">Car used on this job</label>
+              <select id="checkin-car" className="input" value={carId} onChange={(e) => setCarId(e.target.value)} disabled={saving}>
+                <option value="">No car</option>
+                {cars.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
+              </select>
+              <p className="mt-1 text-xs text-slate-500">
+                Scan or search an item that was used without being on this checkout. Used units come off the car. If the car does not have them, they are taken from the warehouse.
+              </p>
+            </div>
+            {extras.length > 0 && (
+              <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100">
+                {extras.map((extra) => (
+                  <li key={extra.item_id} className="flex items-center gap-3 px-3 py-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">{extra.name}</div>
+                      <div className="font-mono text-xs text-slate-500">{extra.sku || "Used without checkout"} · {extra.quantity_used} used</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary px-2 py-1.5"
+                      disabled={saving || extra.quantity_used <= 1}
+                      onClick={() => setExtras((current) => current.map((row) => row.item_id === extra.item_id ? { ...row, quantity_used: row.quantity_used - 1 } : row))}
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary px-2 py-1.5"
+                      disabled={saving}
+                      onClick={() => setExtras((current) => current.map((row) => row.item_id === extra.item_id ? { ...row, quantity_used: row.quantity_used + 1 } : row))}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost text-xs"
+                      onClick={() => setExtras((current) => current.filter((row) => row.item_id !== extra.item_id))}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {loaner && (
               <label className="mb-3 flex items-start gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2.5 text-sm text-slate-800">
                 <input
@@ -418,7 +496,7 @@ export function CheckinForm({
                 </span>
               </label>
             )}
-            {lines.length > 0 && (
+            {(lines.length > 0 || extras.length > 0) && (
               <div className="mb-3 flex items-center justify-between text-xs text-slate-600">
                 <span>Returning: <strong className="text-emerald-700">{totalReturned}</strong></span>
                 <span>Used: <strong className="text-amber-700">{totalUsed}</strong></span>

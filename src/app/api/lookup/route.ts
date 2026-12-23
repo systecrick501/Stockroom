@@ -19,7 +19,8 @@ export const GET = route("view", async ({ request, viewer }) => {
   const target = parseStockroomUrl(code);
   if (target?.kind === "item") {
     const items = await sql(
-      `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price${costColumn}, i.barcode, l.name as location
+      `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price${costColumn}, i.barcode, l.name as location,
+              (i.quantity - coalesce((select sum(cs.quantity) from car_stock cs where cs.item_id = i.id), 0))::int as warehouse_quantity
        from items i left join locations l on l.id = i.location_id
        where not i.archived and i.id = $1
        limit 1`,
@@ -39,7 +40,8 @@ export const GET = route("view", async ({ request, viewer }) => {
     return { items: [], devices };
   }
   const items = await sql(
-    `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price${costColumn}, i.barcode, l.name as location
+    `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price${costColumn}, i.barcode, l.name as location,
+            (i.quantity - coalesce((select sum(cs.quantity) from car_stock cs where cs.item_id = i.id), 0))::int as warehouse_quantity
      from items i left join locations l on l.id = i.location_id
      where not i.archived and (lower(i.barcode) = any($2::text[]) or lower(i.sku) = lower($1))
      limit 5`,

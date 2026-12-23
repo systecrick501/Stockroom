@@ -9,7 +9,7 @@ import { api } from "./api";
 import { MovementForm } from "./movement-form";
 import { DeviceLookups, ProductLookup, type ScanOptions } from "./scan-lookups";
 
-type FoundItem = { id: number; sku: string; name: string; quantity: number; reorder_threshold: number; customer_price: number; unit_cost?: number; location: string | null };
+type FoundItem = { id: number; sku: string; name: string; quantity: number; warehouse_quantity?: number; reorder_threshold: number; customer_price: number; unit_cost?: number; location: string | null };
 type FoundDevice = {
   id: number; asset_tag: string; hostname: string; make: string; model: string; serial_number: string;
   status: string; customer_name: string | null; halo_asset_id: number | null; ninja_device_id: number | null;
@@ -193,6 +193,7 @@ export function Scanner({
                   <div className="text-right">
                     <div className="text-xs text-slate-500">On hand</div>
                     <div className={`text-2xl font-semibold tabular-nums ${item.quantity <= item.reorder_threshold ? "text-amber-600" : ""}`}>{item.quantity}</div>
+                    <div className="text-xs text-slate-500">Warehouse {item.warehouse_quantity ?? item.quantity}</div>
                   </div>
                 </div>
                 {canManageItems ? (
@@ -200,7 +201,7 @@ export function Scanner({
                     <MovementForm
                       key={item.id}
                       itemId={item.id}
-                      onHand={item.quantity}
+                      onHand={item.warehouse_quantity ?? item.quantity}
                       unitCost={item.unit_cost ?? 0}
                       customerPrice={item.customer_price}
                       customers={customers}
@@ -214,7 +215,10 @@ export function Scanner({
                   </div>
                 ) : canCheckout ? (
                   <div className="mt-4 border-t border-slate-100 pt-4">
-                    <Link href="/checkout/new" className="btn-secondary">Check out stock for a job</Link>
+                    <div className="flex flex-wrap gap-2">
+                      <Link href="/checkout/new" className="btn-secondary">Check out stock for a job</Link>
+                      <Link href="/cars" className="btn-secondary">Transfer to a car</Link>
+                    </div>
                   </div>
                 ) : null}
               </div>

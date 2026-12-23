@@ -13,7 +13,7 @@ type Device = { id: number; asset_tag: string; label: string; customer_id: numbe
 const TYPES = [
   { value: "in", label: "Stock in", hint: "Received, returned or found" },
   { value: "out", label: "Stock out", hint: "Used, sold or issued" },
-  { value: "adjust", label: "Count", hint: "Set to the counted quantity" },
+  { value: "adjust", label: "Count", hint: "Set to the counted warehouse quantity" },
 ] as const;
 
 export function MovementForm({
