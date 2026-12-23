@@ -4,17 +4,18 @@ import { Badge, Card, EmptyState, PageHeader, Stat, StockBadge } from "@/compone
 import { MovementBadge } from "@/components/movement-badge";
 import { can, pageViewer } from "@/lib/auth";
 import { listCheckoutSessions } from "@/lib/checkout";
-import { formatMoney, relativeTime, signed } from "@/lib/format";
+import { formatMoney, relativeTime, signed, STATUS_LABELS } from "@/lib/format";
 import { dashboardStats, listDevices, listMovements, lowStockItems, movementTrend } from "@/lib/queries";
 
 export default async function DashboardPage() {
   const viewer = await pageViewer();
-  const [stats, low, recent, trend, repairs, openCheckouts] = await Promise.all([
+  const [stats, low, recent, trend, repairs, warranty, openCheckouts] = await Promise.all([
     dashboardStats(),
     lowStockItems(),
     listMovements({ limit: 8 }),
     movementTrend(14),
     listDevices({ status: "in_repair" }),
+    listDevices({ status: "out_for_warranty" }),
     listCheckoutSessions("open"),
   ]);
   const peak = Math.max(1, ...trend.map((d) => Math.max(d.stock_in, d.stock_out)));
@@ -57,7 +58,7 @@ export default async function DashboardPage() {
         <Stat
           label="Customer devices"
           value={stats.device_count}
-          hint={`${stats.repair_count} in repair · ${stats.customer_count} customers`}
+          hint={`${stats.repair_count} in repair · ${stats.warranty_count} out for warranty · ${stats.customer_count} customers`}
           icon={<Laptop className="h-4 w-4" />}
           href="/devices"
         />
@@ -201,18 +202,23 @@ export default async function DashboardPage() {
 
         <Card
           padded={false}
-          title={<span className="flex items-center gap-2"><Wrench className="h-4 w-4 text-slate-400" /> On the bench</span>}
-          actions={<Link href="/devices?status=in_repair" className="text-xs font-medium text-indigo-600 hover:underline">All</Link>}
+          title={<span className="flex items-center gap-2"><Wrench className="h-4 w-4 text-slate-400" /> Repair and warranty</span>}
+          actions={
+            <span className="flex gap-3">
+              <Link href="/devices?status=in_repair" className="text-xs font-medium text-indigo-600 hover:underline">In repair</Link>
+              <Link href="/devices?status=out_for_warranty" className="text-xs font-medium text-indigo-600 hover:underline">Out for warranty</Link>
+            </span>
+          }
         >
-          {repairs.length === 0 ? (
-            <EmptyState title="No customer devices in repair" />
+          {repairs.length === 0 && warranty.length === 0 ? (
+            <EmptyState title="No customer devices in repair or out for warranty" />
           ) : (
             <ul className="divide-y divide-slate-100">
-              {repairs.map((d) => (
+              {[...repairs, ...warranty].map((d) => (
                 <li key={d.id} className="px-5 py-3">
                   <Link href={`/devices/${d.id}`} className="flex items-center justify-between gap-2">
                     <span className="font-mono text-sm font-medium">{d.asset_tag}</span>
-                    <Badge tone="amber">In repair</Badge>
+                    <Badge tone="amber">{STATUS_LABELS[d.status]}</Badge>
                   </Link>
                   <div className="mt-0.5 text-xs text-slate-500">
                     {d.make} {d.model} · {d.customer_name ?? "Unassigned"}

@@ -8,6 +8,7 @@ import { api } from "./api";
 const STATUSES = [
   { value: "active", label: "Active" },
   { value: "in_repair", label: "In repair" },
+  { value: "out_for_warranty", label: "Out for warranty" },
   { value: "in_stock", label: "In stock" },
   { value: "loaned", label: "Loaned" },
   { value: "retired", label: "Retired" },
@@ -30,7 +31,9 @@ export function DeviceStatusForm({
   candidates: Candidate[];
 }) {
   const router = useRouter();
-  const [next, setNext] = useState(status === "in_repair" ? "active" : "in_repair");
+  const [next, setNext] = useState(
+    status === "in_repair" ? "out_for_warranty" : status === "out_for_warranty" ? "active" : "in_repair",
+  );
   const [note, setNote] = useState("");
   const [replacedBy, setReplacedBy] = useState("");
   const [error, setError] = useState<string | null>(null);
