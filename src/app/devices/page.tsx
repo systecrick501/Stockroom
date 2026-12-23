@@ -118,13 +118,16 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
         actions={
           <>
             <Link href={`/labels?devices=${devices.map((d) => d.id).join(",")}`} className="btn-secondary">Print asset tags</Link>
-            <Link href="/labels" className="btn-secondary">Choose labels</Link>
             <a href={`/api/export/devices?${exportParams}`} className="btn-secondary">Export CSV</a>
             <ColumnPicker columns={DEVICE_COLUMNS} selected={columns} defaults={DEFAULT_DEVICE_COLUMNS} />
             {can(viewer, "manage_assets") && <Link href="/devices/new" className="btn-primary">Add device</Link>}
           </>
         }
       />
+      <p className="mb-4 text-sm text-slate-500">
+        <Link href="/labels" className="font-medium text-indigo-600 hover:underline">Choose labels</Link>
+        {" "}to print a custom set of item or device tags.
+      </p>
 
       <div className="mb-4 flex flex-wrap gap-2">
         <Link href={statusHref()} className={`rounded-full px-3 py-1 text-sm ${!filter.status ? "bg-slate-900 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50"}`}>

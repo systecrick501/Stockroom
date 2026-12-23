@@ -108,13 +108,16 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
           <>
             <Link href="/movements" className="btn-secondary">Stock movements</Link>
             <Link href={`/labels?items=${items.map((i) => i.id).join(",")}`} className="btn-secondary">Print labels</Link>
-            <Link href="/labels" className="btn-secondary">Choose labels</Link>
             <a href={`/api/export/stock-levels?${exportParams}`} className="btn-secondary">Export CSV</a>
             <ColumnPicker columns={pickerColumns} selected={columns} defaults={parseColumns(undefined, ITEM_COLUMNS, DEFAULT_ITEM_COLUMNS, canSeeCost)} />
             {can(viewer, "manage_items") && <Link href="/items/new" className="btn-primary">Add item</Link>}
           </>
         }
       />
+      <p className="mb-4 text-sm text-slate-500">
+        <Link href="/labels" className="font-medium text-indigo-600 hover:underline">Choose labels</Link>
+        {" "}to print a custom set of item or device tags.
+      </p>
 
       <form className="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_180px_180px_auto_auto]">
         {sp.cols && <input type="hidden" name="cols" value={columnsQuery(columns)} />}
