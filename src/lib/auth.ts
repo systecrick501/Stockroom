@@ -32,6 +32,8 @@ export type Viewer = {
   preview: boolean;
   simulated: boolean;
   authMethod: "cursor" | "session";
+  /** Self-hosted accounts created or reset by an admin must set a new password before using the app. */
+  mustChangePassword: boolean;
 };
 
 export function isSelfHostedAuth(): boolean {
@@ -90,6 +92,7 @@ async function resolveViewer(identity: VerifiedIdentity): Promise<Viewer> {
     preview,
     simulated: identity.simulated,
     authMethod: "cursor",
+    mustChangePassword: false,
   };
 }
 
@@ -163,7 +166,7 @@ export async function deleteUserSessions(userId: number): Promise<void> {
   await sql("delete from app_sessions where user_id = $1", [userId]);
 }
 
-async function resolveSessionViewer(cookieHeader: string | null | undefined): Promise<Viewer | null> {
+export async function resolveSessionViewer(cookieHeader: string | null | undefined): Promise<Viewer | null> {
   const token = readCookie(cookieHeader, SESSION_COOKIE);
   if (!token) return null;
   const row = await one<{
@@ -174,8 +177,9 @@ async function resolveSessionViewer(cookieHeader: string | null | undefined): Pr
     kind: string;
     role: string;
     active: boolean;
+    must_change_password: boolean;
   }>(
-    `select u.id, u.sub, u.name, u.email, u.kind, u.role, u.active
+    `select u.id, u.sub, u.name, u.email, u.kind, u.role, u.active, u.must_change_password
      from app_sessions s
      join app_users u on u.id = s.user_id
      where s.token_hash = $1 and s.expires_at > now()`,
@@ -195,6 +199,7 @@ async function resolveSessionViewer(cookieHeader: string | null | undefined): Pr
     preview: false,
     simulated: false,
     authMethod: "session",
+    mustChangePassword: row.must_change_password === true,
   };
 }
 
@@ -220,6 +225,7 @@ export const currentViewer = cache(async (): Promise<Viewer | null> => {
 export async function pageViewer(): Promise<Viewer> {
   const viewer = await currentViewer();
   if (!viewer || !viewer.active) notFound();
+  if (viewer.mustChangePassword) notFound();
   return viewer;
 }
 
@@ -254,6 +260,9 @@ export async function authorize(request: Request, permission: Permission): Promi
   if (!viewer) return errorResponse(401, "Sign in required");
   if (!viewer.active) {
     return errorResponse(403, "Your account is deactivated. Ask an admin to restore access.");
+  }
+  if (viewer.mustChangePassword) {
+    return errorResponse(403, "Set a new password before continuing.");
   }
   if (!can(viewer, permission)) {
     return errorResponse(

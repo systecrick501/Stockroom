@@ -43,7 +43,9 @@ Local `npm run dev` simulates Dev Viewer. Self-hosted Docker has no Grok Build g
 sessions. On a fresh Docker deploy with no active admin yet, opening the app shows a one-time **Create
 first admin account** form. Once signed in, admins can create accounts with passwords, assign roles, reset
 passwords, and deactivate accounts from **Accounts** (`/accounts`), and any user can sign out from the
-sidebar footer. Do not unset `STOCKROOM_SELF_HOSTED=1` on a reachable host: without it, every visitor
+sidebar footer. A newly created account, or an account whose password an admin reset, must set a new
+password on the next sign-in before the rest of Stockroom is available. The first admin chooses their
+own password during setup and is not asked to change it. Do not unset `STOCKROOM_SELF_HOSTED=1` on a reachable host: without it, every visitor
 would be treated as the local dev admin.
 
 Grok Build publish still uses `npm run build` and `next start`. `output: "standalone"` only adds the

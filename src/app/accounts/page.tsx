@@ -35,7 +35,7 @@ export default async function AccountsPage() {
         title="Accounts"
         description={
           selfHosted
-            ? "Create accounts, assign roles, and reset passwords for self-hosted sign-in."
+            ? "Create accounts, assign roles, and reset passwords for self-hosted sign-in. New accounts and password resets must choose a new password on the next sign-in."
             : "Manage who can sign in and what each role can change. Sign-in is handled by Grok Build."
         }
       />
@@ -55,7 +55,7 @@ export default async function AccountsPage() {
           <Card title={selfHosted ? "Add account" : "Add or pre-assign account"}>
             <p className="mb-4 text-sm text-slate-600">
               {selfHosted
-                ? "Create a new Stockroom account with an email, role, and password, or update an existing account."
+                ? "Create a new Stockroom account with an email, role, and password, or update an existing account. They must set a new password the first time they sign in."
                 : "Assign a role by email before a teammate signs in, or update an existing account's role right away. Unrecognized people who open the app start as Read-only."}
             </p>
             <PreassignAccountForm selfHosted={selfHosted} />

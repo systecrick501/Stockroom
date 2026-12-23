@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { FirstAdminSetupForm, SignInForm, SignOutButton } from "@/components/auth-forms";
+import { ChangePasswordForm, FirstAdminSetupForm, SignInForm, SignOutButton } from "@/components/auth-forms";
 import { BrandMark } from "@/components/brand";
 import { Nav } from "@/components/nav";
 import { can, countActivePasswordAdmins, currentViewer, isSelfHostedAuth, ROLE_LABELS } from "@/lib/auth";
@@ -35,7 +35,22 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable} font-sans`}>
-        {activeViewer ? (
+        {activeViewer?.mustChangePassword ? (
+          <main className="grid min-h-screen place-items-center bg-brand-navy px-6 py-10">
+            <div className="card w-full max-w-sm p-8 text-center">
+              <div className="mx-auto mb-4 w-48">
+                <BrandMark className="h-auto w-full" />
+              </div>
+              <p className="text-xs font-semibold tracking-wide text-brand uppercase">{APP_NAME}</p>
+              <h1 className="mt-2 text-lg font-semibold text-slate-900">Set a new password</h1>
+              <p className="mt-2 text-sm text-brand-gray">
+                This account was created or reset by an admin. Choose a new password before using Stockroom.
+              </p>
+              <ChangePasswordForm />
+              <SignOutButton variant="card" />
+            </div>
+          </main>
+        ) : activeViewer ? (
           <>
             <Nav
               user={{ name: activeViewer.name, role: ROLE_LABELS[activeViewer.role] }}

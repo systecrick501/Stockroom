@@ -105,7 +105,7 @@ export function PreassignAccountForm({ selfHosted = false }: { selfHosted?: bool
           const cleanEmail = email.trim().toLowerCase();
           setNotice(
             result.kind === "created"
-              ? `Created ${ROLE_LABELS[result.role]} account for ${cleanEmail}. They can sign in right away.`
+              ? `Created ${ROLE_LABELS[result.role]} account for ${cleanEmail}. They must set a new password the first time they sign in.`
               : result.kind === "user"
                 ? `Updated existing account ${cleanEmail} to ${ROLE_LABELS[result.role]}.`
                 : `Saved ${ROLE_LABELS[result.role]} role for ${cleanEmail}. It applies automatically on first sign-in.`,
@@ -222,7 +222,9 @@ export function AccountsTable({
       await api(`/api/users/${account.id}`, "PATCH", { password: newPassword });
       setResetId(null);
       setNewPassword("");
-      setNotice(`Updated password for ${account.email || account.name}. Existing sessions were signed out.`);
+      setNotice(
+        `Updated password for ${account.email || account.name}. Existing sessions were signed out, and they must set a new password the next time they sign in.`,
+      );
       router.refresh();
     } catch (err) {
       setError((err as Error).message);
