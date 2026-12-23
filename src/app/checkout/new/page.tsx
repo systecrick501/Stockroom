@@ -1,6 +1,7 @@
 import { CheckoutForm } from "@/components/checkout-form";
 import { PageHeader, ReadOnlyNotice } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
+import { assetTagOrderSql } from "@/lib/asset-tag-order";
 import { sql } from "@/lib/db";
 
 export default async function NewCheckoutPage({
@@ -19,10 +20,10 @@ export default async function NewCheckoutPage({
     ? await Promise.all([
         sql<{ id: number; name: string }>("select id, name from customers order by name"),
         sql<{ id: number; asset_tag: string; label: string; customer_id: number | null }>(
-          "select id, asset_tag, trim(make || ' ' || model) as label, customer_id from devices where status <> 'retired' order by asset_tag",
+          `select id, asset_tag, trim(make || ' ' || model) as label, customer_id from devices where status <> 'retired' order by ${assetTagOrderSql("asset_tag")}`,
         ),
         sql<{ id: number; asset_tag: string; label: string }>(
-          "select id, asset_tag, trim(make || ' ' || model) as label from devices where status = 'in_stock' order by asset_tag",
+          `select id, asset_tag, trim(make || ' ' || model) as label from devices where status = 'in_stock' order by ${assetTagOrderSql("asset_tag")}`,
         ),
         sql<{ id: number; sku: string; name: string; barcode: string | null; quantity: number }>(
           "select id, sku, name, barcode, quantity from items where not archived and quantity > 0 order by name",

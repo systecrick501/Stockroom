@@ -62,14 +62,40 @@ test("008_local_auth migration adds password_hash and app_sessions cleanly", asy
       [userId, tokenHash],
     );
 
-    const session = await db.query<{ email: string; role: string }>(
-      `select u.email, u.role
+    const session = await db.query<{ email: string; role: string; must_change_password: boolean }>(
+      `select u.email, u.role, u.must_change_password
        from app_sessions s
        join app_users u on u.id = s.user_id
        where s.token_hash = $1 and s.expires_at > now()`,
       [tokenHash],
     );
-    assert.deepEqual(session.rows, [{ email: "admin@example.com", role: "admin" }]);
+    assert.deepEqual(session.rows, [{ email: "admin@example.com", role: "admin", must_change_password: false }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test("016_must_change_password leaves existing accounts alone and can require a change", async () => {
+  const db = new PGlite();
+  try {
+    const files = (await readdir("migrations")).filter((f) => f.endsWith(".sql")).sort();
+    for (const file of files) {
+      await db.exec(await readFile(`migrations/${file}`, "utf8"));
+    }
+
+    const existing = await db.query<{ must_change_password: boolean }>(
+      `insert into app_users (sub, email, name, kind, role, active, password_hash)
+       values ('local:existing', 'existing@example.com', 'Existing', 'person', 'admin', true, 'hash')
+       returning must_change_password`,
+    );
+    assert.equal(existing.rows[0].must_change_password, false);
+
+    const created = await db.query<{ must_change_password: boolean }>(
+      `insert into app_users (sub, email, name, kind, role, active, password_hash, must_change_password)
+       values ('local:new', 'new@example.com', 'New', 'person', 'technician', true, 'hash', true)
+       returning must_change_password`,
+    );
+    assert.equal(created.rows[0].must_change_password, true);
   } finally {
     await db.close();
   }

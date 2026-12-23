@@ -24,6 +24,7 @@ services:
       STOCKROOM_SELF_HOSTED: "1"
       STOCKROOM_PUBLIC_URL: ${STOCKROOM_PUBLIC_URL:-}
       STOCKROOM_ENCRYPTION_KEY: ${STOCKROOM_ENCRYPTION_KEY:-}
+      STOCKROOM_PHOTO_DIR: /data/device-photos
       HALO_BASE_URL: ${HALO_BASE_URL:-}
       HALO_CLIENT_ID: ${HALO_CLIENT_ID:-}
       HALO_CLIENT_SECRET: ${HALO_CLIENT_SECRET:-}
@@ -31,9 +32,12 @@ services:
       NINJA_BASE_URL: ${NINJA_BASE_URL:-}
       NINJA_CLIENT_ID: ${NINJA_CLIENT_ID:-}
       NINJA_CLIENT_SECRET: ${NINJA_CLIENT_SECRET:-}
+    volumes:
+      - stockroom-photos:/data/device-photos
     depends_on:
       db:
         condition: service_healthy
 
 volumes:
   stockroom-pg:
+  stockroom-photos:

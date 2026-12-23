@@ -42,4 +42,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .pglite/
+.device-photos/
 .stockroom-key

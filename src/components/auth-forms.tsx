@@ -1,6 +1,6 @@
 "use client";
 
-import { LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { KeyRound, LogIn, LogOut, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { api } from "./api";
 
@@ -146,6 +146,82 @@ export function FirstAdminSetupForm() {
       <button type="submit" className="btn-primary w-full justify-center" disabled={submitting}>
         <ShieldCheck className="h-4 w-4" />
         {submitting ? "Creating admin…" : "Create admin account"}
+      </button>
+    </form>
+  );
+}
+
+export function ChangePasswordForm() {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <form
+      className="mt-6 space-y-4 text-left"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (password !== confirm) {
+          setError("Passwords do not match");
+          return;
+        }
+        setSubmitting(true);
+        setError(null);
+        try {
+          await api("/api/auth/password", "POST", { currentPassword, password });
+          window.location.reload();
+        } catch (err) {
+          setError((err as Error).message);
+          setSubmitting(false);
+        }
+      }}
+    >
+      <div>
+        <label className="field-label" htmlFor="change-current">Current password</label>
+        <input
+          id="change-current"
+          type="password"
+          autoComplete="current-password"
+          required
+          className="input"
+          value={currentPassword}
+          onChange={(e) => setCurrentPassword(e.target.value)}
+        />
+      </div>
+      <div>
+        <label className="field-label" htmlFor="change-password">New password</label>
+        <input
+          id="change-password"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={8}
+          className="input"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="At least 8 characters"
+        />
+      </div>
+      <div>
+        <label className="field-label" htmlFor="change-confirm">Confirm new password</label>
+        <input
+          id="change-confirm"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={8}
+          className="input"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          placeholder="Re-enter new password"
+        />
+      </div>
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      <button type="submit" className="btn-primary w-full justify-center" disabled={submitting}>
+        <KeyRound className="h-4 w-4" />
+        {submitting ? "Saving password…" : "Save new password"}
       </button>
     </form>
   );

@@ -3,6 +3,7 @@
 .next
 .next-prod
 .pglite
+.device-photos
 .stockroom-key
 node_modules
 npm-debug.log*
