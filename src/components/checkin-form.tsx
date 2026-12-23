@@ -340,7 +340,9 @@ export function CheckinForm({
               <p className="text-xs text-slate-500">
                 {lines.length > 0
                   ? "Adjust returned quantities or scan unused items. Anything not returned is recorded as used."
-                  : "Confirm the loaner device return to close this loan."}
+                  : loaner
+                    ? "Confirm the loaner device return to close this loan."
+                    : "Confirm the device install to close this checkout. The device stays with the customer."}
               </p>
             </div>
             {lines.length > 0 && (

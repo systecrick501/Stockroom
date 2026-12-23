@@ -261,7 +261,7 @@ export function CheckoutForm({
               </div>
               <div>
                 <label className="field-label" htmlFor="checkout-device">
-                  {kind === "loan" ? "Customer device being covered (optional)" : "Device (optional)"}
+                  {kind === "loan" ? "Customer device being covered (optional)" : "Device"}
                 </label>
                 <select id="checkout-device" className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
                   <option value="">No device</option>
@@ -436,7 +436,11 @@ export function CheckoutForm({
             <p className="text-xs text-slate-500">Tap an item on the left or scan a barcode. Nothing leaves stock until you process checkout.</p>
           </div>
           {lines.length === 0 ? (
-            <p className="px-5 py-10 text-center text-sm text-slate-500">Pick an item or scan a barcode to build this checkout.</p>
+            <p className="px-5 py-10 text-center text-sm text-slate-500">
+              {kind === "onsite"
+                ? "Pick a device, or add stock items by name or barcode."
+                : "Pick an item or scan a barcode to build this checkout."}
+            </p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {lines.map((line) => (
@@ -494,7 +498,7 @@ export function CheckoutForm({
               className="btn-primary w-full justify-center"
               disabled={
                 saving ||
-                (lines.length === 0 && !(kind === "loan" && loanerDeviceId !== "")) ||
+                (lines.length === 0 && !(kind === "loan" && loanerDeviceId !== "") && !(kind === "onsite" && deviceId !== "")) ||
                 (kind === "other" && reason.trim() === "") ||
                 (kind === "loan" && customerId === "")
               }
