@@ -207,9 +207,9 @@ async function ReportFiltersForm({
           className="input"
         />
       </label>
-      {(kind === "stock-levels" || kind === "margin" || devices) && (
+      {(kind === "stock-levels" || kind === "low-stock" || kind === "margin" || devices) && (
         <div className="flex flex-col justify-center gap-2 text-sm text-slate-600">
-          {kind === "stock-levels" && (
+          {(kind === "stock-levels" || kind === "margin") && (
             <label className="flex items-center gap-2">
               <input type="checkbox" name="low" value="1" defaultChecked={filters.low} className="h-4 w-4 rounded accent-indigo-600" />
               Low stock only
@@ -219,12 +219,6 @@ async function ReportFiltersForm({
             <label className="flex items-center gap-2">
               <input type="checkbox" name="margin" value="1" defaultChecked={filters.margin} className="h-4 w-4 rounded accent-indigo-600" />
               Below {markupLabel}% only
-            </label>
-          )}
-          {kind === "margin" && (
-            <label className="flex items-center gap-2">
-              <input type="checkbox" name="low" value="1" defaultChecked={filters.low} className="h-4 w-4 rounded accent-indigo-600" />
-              Low stock only
             </label>
           )}
           {devices && (
