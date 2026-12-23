@@ -237,7 +237,7 @@ const DEVICE_SELECT = `
   left join devices rb on rb.id = d.replaced_by_id
   left join devices pred on pred.replaced_by_id = d.id`;
 
-export type DeviceFilter = { q?: string; customerId?: number; status?: string };
+export type DeviceFilter = { q?: string; customerId?: number; status?: string; type?: string; warranty?: boolean };
 
 export async function listDevices(filter: DeviceFilter = {}): Promise<DeviceRow[]> {
   const where: string[] = ["true"];
@@ -256,6 +256,13 @@ export async function listDevices(filter: DeviceFilter = {}): Promise<DeviceRow[
   if (filter.status && (DEVICE_STATUSES as string[]).includes(filter.status)) {
     params.push(filter.status);
     where.push(`d.status = $${params.length}`);
+  }
+  if (filter.type) {
+    params.push(filter.type);
+    where.push(`d.device_type = $${params.length}`);
+  }
+  if (filter.warranty) {
+    where.push("d.warranty_expires is not null and d.warranty_expires < current_date and d.status <> 'retired'");
   }
   return sql<DeviceRow>(`${DEVICE_SELECT} where ${where.join(" and ")} order by d.asset_tag`, params);
 }

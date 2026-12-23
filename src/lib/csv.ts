@@ -1,6 +1,12 @@
 import "server-only";
+import {
+  DEFAULT_DEVICE_COLUMNS,
+  DEVICE_COLUMNS,
+  ITEM_COLUMNS,
+  parseColumns,
+} from "./list-columns";
 import { belowTargetMargin, markupPercent } from "./margin";
-import { listDevices, listItems, listMovements, lowStockItems } from "./queries";
+import { listDevices, listItems, listMovements, lowStockItems, type DeviceRow, type ItemRow } from "./queries";
 
 type Column<T> = [header: string, value: (row: T) => unknown];
 
@@ -32,27 +38,45 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
   switch (report) {
     case "stock-levels":
     case "low-stock": {
-      const rows = report === "low-stock" ? await lowStockItems() : await listItems();
-      return toCsv(rows, [
-        ["SKU", (r) => r.sku],
-        ["Name", (r) => r.name],
-        ["Category", (r) => r.category],
-        ["Location", (r) => r.location],
-        ["Quantity", (r) => r.quantity],
-        ["Reorder threshold", (r) => r.reorder_threshold],
-        ["Reorder quantity", (r) => r.reorder_quantity],
-        ["Suggested order", (r) => Math.max(r.reorder_quantity, r.reorder_threshold - r.quantity + 1, 0)],
-        ...(includeCost ? [
-          ["Unit cost", (r) => r.unit_cost.toFixed(2)],
-          ["Stock value", (r) => (r.unit_cost * r.quantity).toFixed(2)],
-          ["Markup %", (r) => markupPercent(r.unit_cost, r.customer_price) ?? ""],
-          ["Below 20%", (r) => (belowTargetMargin(r.unit_cost, r.customer_price) ? "yes" : "")],
-        ] as [string, (r: (typeof rows)[number]) => unknown][] : []),
-        ["Customer price", (r) => r.customer_price.toFixed(2)],
-        ["Value at customer price", (r) => (r.customer_price * r.quantity).toFixed(2)],
-        ["Barcode", (r) => r.barcode],
-        ["Supplier", (r) => r.supplier],
-      ]);
+      const rows = report === "low-stock"
+        ? await lowStockItems()
+        : await listItems({
+            q: params.get("q")?.trim() || undefined,
+            category: Number(params.get("category")) || undefined,
+            location: Number(params.get("location")) || undefined,
+            low: params.get("low") === "1",
+            margin: includeCost && params.get("margin") === "1",
+            archived: params.get("archived") === "1",
+          });
+      const keys = parseColumns(params.get("cols") ?? undefined, ITEM_COLUMNS, [
+        "sku", "item", "category", "location", "quantity", "reorder_threshold", "reorder_quantity", "unit_cost", "stock_value", "markup", "customer_price", "billable_value", "barcode", "supplier",
+      ], includeCost);
+      const columns: Record<string, Column<ItemRow>> = {
+        item: ["Name", (r) => r.name],
+        sku: ["SKU", (r) => r.sku],
+        category: ["Category", (r) => r.category],
+        location: ["Location", (r) => r.location],
+        quantity: ["Quantity", (r) => r.quantity],
+        reorder_threshold: ["Reorder threshold", (r) => r.reorder_threshold],
+        reorder_quantity: ["Reorder quantity", (r) => r.reorder_quantity],
+        unit_cost: ["Unit cost", (r) => r.unit_cost.toFixed(2)],
+        customer_price: ["Customer price", (r) => r.customer_price.toFixed(2)],
+        stock_value: ["Stock value", (r) => (r.unit_cost * r.quantity).toFixed(2)],
+        billable_value: ["Value at customer price", (r) => (r.customer_price * r.quantity).toFixed(2)],
+        markup: ["Markup %", (r) => markupPercent(r.unit_cost, r.customer_price) ?? ""],
+        barcode: ["Barcode", (r) => r.barcode],
+        supplier: ["Supplier", (r) => r.supplier],
+        status: ["Status", (r) => (r.quantity <= 0 ? "Out of stock" : r.quantity <= r.reorder_threshold ? "Low stock" : "In stock")],
+      };
+      const exportKeys = keys.includes("item") && !keys.includes("sku") ? ["sku", ...keys] : keys;
+      const selected = exportKeys.map((key) => columns[key]).filter(Boolean);
+      if (report === "low-stock" && !params.get("cols")) {
+        selected.push(["Suggested order", (r) => Math.max(r.reorder_quantity, r.reorder_threshold - r.quantity + 1, 0)]);
+      }
+      if (includeCost && !params.get("cols") && report === "stock-levels") {
+        selected.push(["Below 20%", (r) => (belowTargetMargin(r.unit_cost, r.customer_price) ? "yes" : "")]);
+      }
+      return toCsv(rows, selected);
     }
     case "movements": {
       const rows = await listMovements({
@@ -77,26 +101,37 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
       ]);
     }
     case "devices": {
-      const rows = await listDevices();
-      return toCsv(rows, [
-        ["Asset tag", (r) => r.asset_tag],
-        ["Customer", (r) => r.customer_name],
-        ["Type", (r) => r.device_type],
-        ["Make", (r) => r.make],
-        ["Model", (r) => r.model],
-        ["Serial", (r) => r.serial_number],
-        ["Hostname", (r) => r.hostname],
-        ["Status", (r) => r.status],
-        ["Assigned to", (r) => r.assigned_to],
-        ["Site", (r) => r.site],
-        ["Purchased", (r) => r.purchase_date],
-        ["Warranty expires", (r) => r.warranty_expires],
-        ["Halo asset ID", (r) => r.halo_asset_id],
-        ["NinjaOne device ID", (r) => r.ninja_device_id],
-        ["NinjaOne last contact (UTC)", (r) => r.ninja_last_contact && new Date(r.ninja_last_contact).toISOString()],
-        ["Replaced by", (r) => r.replaced_by_tag],
-        ["Replaces", (r) => r.replaces_tag],
-      ]);
+      const rows = await listDevices({
+        q: params.get("q")?.trim() || undefined,
+        customerId: Number(params.get("customer")) || undefined,
+        status: params.get("status") || undefined,
+        type: params.get("type") || undefined,
+        warranty: params.get("warranty") === "1",
+      });
+      const keys = parseColumns(params.get("cols") ?? undefined, DEVICE_COLUMNS, DEFAULT_DEVICE_COLUMNS, true);
+      const columns: Record<string, Column<DeviceRow> | Column<DeviceRow>[]> = {
+        asset_tag: ["Asset tag", (r) => r.asset_tag],
+        hostname: ["Hostname", (r) => r.hostname],
+        make_model: ["Make / model", (r) => [r.make, r.model].filter(Boolean).join(" ")],
+        device_type: ["Type", (r) => r.device_type],
+        make: ["Make", (r) => r.make],
+        model: ["Model", (r) => r.model],
+        serial_number: ["Serial", (r) => r.serial_number],
+        customer: ["Customer", (r) => r.customer_name],
+        assigned_to: ["Assigned to", (r) => r.assigned_to],
+        site: ["Site", (r) => r.site],
+        warranty: ["Warranty expires", (r) => r.warranty_expires],
+        purchase_date: ["Purchased", (r) => r.purchase_date],
+        replacement: [["Replaced by", (r) => r.replaced_by_tag], ["Replaces", (r) => r.replaces_tag]],
+        status: ["Status", (r) => r.status],
+        halo: ["Halo asset ID", (r) => r.halo_asset_id],
+        ninja: ["NinjaOne device ID", (r) => r.ninja_device_id],
+      };
+      const selected = keys.flatMap((key) => {
+        const column = columns[key];
+        return Array.isArray(column?.[0]) ? column as Column<DeviceRow>[] : column ? [column as Column<DeviceRow>] : [];
+      });
+      return toCsv(rows, selected);
     }
   }
 }
