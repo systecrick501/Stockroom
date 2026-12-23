@@ -30,7 +30,7 @@ export default async function CheckoutPage() {
     <>
       <PageHeader
         title="Technician checkout"
-        description="Find items by name or barcode for an onsite job, then check unused stock back in when you return."
+        description="Check out a device, stock items, or both for an onsite job, then check unused stock back in when you return."
         actions={canEdit && <Link href="/checkout/new" className="btn-primary">Start checkout</Link>}
       />
       {!canEdit && <ReadOnlyNotice />}

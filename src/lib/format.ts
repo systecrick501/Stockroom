@@ -1,6 +1,7 @@
 export const STATUS_LABELS: Record<string, string> = {
   active: "Active",
   in_repair: "In repair",
+  out_for_warranty: "Out for warranty",
   in_stock: "In stock",
   loaned: "Loaned",
   retired: "Retired",

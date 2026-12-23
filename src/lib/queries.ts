@@ -97,8 +97,8 @@ export type ReplacementCandidate = {
   status: DeviceStatus;
 };
 
-export type DeviceStatus = "active" | "in_repair" | "in_stock" | "loaned" | "retired";
-export const DEVICE_STATUSES: DeviceStatus[] = ["active", "in_repair", "in_stock", "loaned", "retired"];
+export type DeviceStatus = "active" | "in_repair" | "out_for_warranty" | "in_stock" | "loaned" | "retired";
+export const DEVICE_STATUSES: DeviceStatus[] = ["active", "in_repair", "out_for_warranty", "in_stock", "loaned", "retired"];
 
 export type Option = { id: number; name: string };
 
@@ -360,6 +360,7 @@ export async function dashboardStats() {
     out_count: number;
     device_count: number;
     repair_count: number;
+    warranty_count: number;
     customer_count: number;
     moves_7d: number;
   }>(
@@ -372,6 +373,7 @@ export async function dashboardStats() {
        (select count(*)::int from items where not archived and quantity <= 0) as out_count,
        (select count(*)::int from devices where status <> 'retired') as device_count,
        (select count(*)::int from devices where status = 'in_repair') as repair_count,
+       (select count(*)::int from devices where status = 'out_for_warranty') as warranty_count,
        (select count(*)::int from customers) as customer_count,
        (select count(*)::int from stock_movements where created_at > now() - interval '7 days') as moves_7d`,
   );
