@@ -1,12 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaultReportDates, parseReportFilters, reportQuery, usageMovementType } from "../src/lib/report-filters";
+import {
+  defaultReportDates,
+  parseReportFilters,
+  parseReportKind,
+  reportExportHref,
+  reportQuery,
+  usageMovementType,
+} from "../src/lib/report-filters";
 
-test("a fresh reports page defaults usage dates to the last 30 days", () => {
+test("opening a movements report defaults dates to the last 30 days", () => {
   const now = new Date("2026-12-23T18:00:00Z");
-  const filters = parseReportFilters({}, now);
+  const filters = parseReportFilters({ report: "movements" }, now, { defaultDates: true });
   assert.deepEqual({ from: filters.from, to: filters.to }, defaultReportDates(now));
   assert.equal(usageMovementType(filters), "out");
+});
+
+test("stock reports do not invent a date range", () => {
+  const filters = parseReportFilters({ report: "stock-levels" });
+  assert.equal(filters.from, undefined);
+  assert.equal(filters.to, undefined);
 });
 
 test("applied report filters keep chosen dates and drop unknown values", () => {
@@ -39,8 +52,29 @@ test("applied report filters keep chosen dates and drop unknown values", () => {
 });
 
 test("clearing the date fields does not put the 30-day default back", () => {
-  const filters = parseReportFilters({ from: "", to: "", customer: "4" });
+  const filters = parseReportFilters({ from: "", to: "", customer: "4" }, new Date(), { defaultDates: true });
   assert.equal(filters.from, undefined);
   assert.equal(filters.to, undefined);
   assert.equal(filters.customerId, 4);
+});
+
+test("a device export uses device filters and ignores a movement type", () => {
+  const filters = parseReportFilters({
+    q: "RBD-FRONT-01",
+    customer: "4",
+    status: "active",
+    device_type: "Laptop",
+    type: "out",
+    warranty: "1",
+  });
+  assert.equal(
+    reportExportHref("devices", filters, true),
+    "/api/export/devices?q=RBD-FRONT-01&customer=4&status=active&type=Laptop&warranty=1",
+  );
+});
+
+test("the margin report is hidden without cost access", () => {
+  assert.equal(parseReportKind("margin", false), null);
+  assert.equal(parseReportKind("margin", true), "margin");
+  assert.equal(parseReportKind("stock-levels", false), "stock-levels");
 });
