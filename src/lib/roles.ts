@@ -12,7 +12,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const ROLE_HELP: Record<Role, string> = {
   admin: "Full access, including accounts and roles, settings, company mappings, and HaloPSA / NinjaOne integrations.",
   inventory_manager: "Manage stock items, stock movements, categories, locations, customers, customer assets, and checkouts.",
-  technician: "Run checkout and check-in, and create or update customer assets (devices). Cannot create or edit stock items.",
+  technician: "Run checkout and check-in, transfer stock between the warehouse and a car, and create or update customer assets (devices). Cannot create or edit stock items.",
   viewer: "View inventory, print labels, and export reports. No changes.",
 };
 

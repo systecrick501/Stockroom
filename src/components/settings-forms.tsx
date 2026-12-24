@@ -47,11 +47,12 @@ export function TaxonomyManager({
   canEdit,
 }: {
   kind: "category" | "location";
-  rows: { id: number; name: string; count: number }[];
+  rows: { id: number; name: string; count: number; location_kind?: string }[];
   canEdit: boolean;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
+  const [locationKind, setLocationKind] = useState<"warehouse" | "car">("warehouse");
   const [error, setError] = useState<string | null>(null);
 
   async function run(method: string, body: Record<string, unknown>) {
@@ -71,7 +72,12 @@ export function TaxonomyManager({
       <ul className="divide-y divide-slate-100">
         {rows.map((r) => (
           <li key={r.id} className="flex items-center gap-2 py-2">
-            <span className="flex-1 text-sm">{r.name}</span>
+            <span className="flex-1 text-sm">
+              {r.name}
+              {kind === "location" && r.location_kind === "car" && (
+                <span className="ml-2 text-xs text-slate-400">Car</span>
+              )}
+            </span>
             <span className="text-xs text-slate-400">{r.count} item{r.count === 1 ? "" : "s"}</span>
             {canEdit && (
               <>
@@ -104,10 +110,21 @@ export function TaxonomyManager({
           className="mt-3 flex gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await run("POST", { name })) setName("");
+            if (await run("POST", kind === "location" ? { name, location_kind: locationKind } : { name })) setName("");
           }}
         >
           <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={`New ${kind}`} required />
+          {kind === "location" && (
+            <select
+              className="input w-32"
+              aria-label="Location type"
+              value={locationKind}
+              onChange={(e) => setLocationKind(e.target.value as "warehouse" | "car")}
+            >
+              <option value="warehouse">Warehouse</option>
+              <option value="car">Car</option>
+            </select>
+          )}
           <button className="btn-secondary"><Plus className="h-4 w-4" /> Add</button>
         </form>
       )}

@@ -11,6 +11,7 @@ export const MOVEMENT_LABELS: Record<string, string> = {
   in: "Stock in",
   out: "Stock out",
   adjust: "Adjustment",
+  transfer: "Transfer",
 };
 
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });

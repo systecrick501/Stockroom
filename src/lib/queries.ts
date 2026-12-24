@@ -13,6 +13,7 @@ export type ItemRow = {
   location_id: number | null;
   location: string | null;
   quantity: number;
+  warehouse_quantity: number;
   reorder_threshold: number;
   reorder_quantity: number;
   unit_cost: number;
@@ -29,9 +30,10 @@ export type MovementRow = {
   item_id: number;
   sku: string;
   item_name: string;
-  movement_type: "in" | "out" | "adjust";
+  movement_type: "in" | "out" | "adjust" | "transfer";
   quantity_change: number;
   quantity_after: number;
+  transfer_quantity: number | null;
   reason: string;
   reference: string;
   unit_cost: number | null;
@@ -105,7 +107,9 @@ export type Option = { id: number; name: string };
 
 const ITEM_SELECT = `
   select i.id, i.sku, i.name, i.description, i.category_id, c.name as category, i.location_id, l.name as location,
-         i.quantity, i.reorder_threshold, i.reorder_quantity, i.unit_cost::float8 as unit_cost, i.customer_price::float8 as customer_price, i.barcode, i.supplier,
+         i.quantity,
+         (i.quantity - coalesce((select sum(cs.quantity) from car_stock cs where cs.item_id = i.id), 0))::int as warehouse_quantity,
+         i.reorder_threshold, i.reorder_quantity, i.unit_cost::float8 as unit_cost, i.customer_price::float8 as customer_price, i.barcode, i.supplier,
          i.halo_item_id, i.archived, i.updated_at::text
   from items i
   left join categories c on c.id = i.category_id
@@ -160,7 +164,7 @@ export async function lowStockItems(): Promise<ItemRow[]> {
 
 const MOVEMENT_SELECT = `
   select m.id, m.item_id, i.sku, i.name as item_name, m.movement_type, m.quantity_change, m.quantity_after,
-         m.reason, m.reference, m.unit_cost::float8 as unit_cost, m.receipt_total::float8 as receipt_total, m.customer_id, c.name as customer_name, m.device_id, d.asset_tag, nullif(trim(d.hostname), '') as hostname, m.user_name,
+         m.transfer_quantity, m.reason, m.reference, m.unit_cost::float8 as unit_cost, m.receipt_total::float8 as receipt_total, m.customer_id, c.name as customer_name, m.device_id, d.asset_tag, nullif(trim(d.hostname), '') as hostname, m.user_name,
          m.created_at::text
   from stock_movements m
   join items i on i.id = m.item_id
@@ -192,7 +196,7 @@ export async function listMovements(filter: MovementFilter = {}): Promise<Moveme
   if (filter.deviceId) add((p) => `m.device_id = ${p}`, filter.deviceId);
   if (filter.categoryId) add((p) => `i.category_id = ${p}`, filter.categoryId);
   if (filter.locationId) add((p) => `i.location_id = ${p}`, filter.locationId);
-  if (filter.type && ["in", "out", "adjust"].includes(filter.type)) add((p) => `m.movement_type = ${p}`, filter.type);
+  if (filter.type && ["in", "out", "adjust", "transfer"].includes(filter.type)) add((p) => `m.movement_type = ${p}`, filter.type);
   if (filter.from && /^\d{4}-\d{2}-\d{2}$/.test(filter.from)) add((p) => `m.created_at >= ${p}::date`, filter.from);
   if (filter.to && /^\d{4}-\d{2}-\d{2}$/.test(filter.to))
     add((p) => `m.created_at < ${p}::date + interval '1 day'`, filter.to);
@@ -452,15 +456,34 @@ export async function reportStockByCategory(filter: ReportStockFilter = {}) {
 
 export async function reportStockByLocation(filter: ReportStockFilter = {}) {
   const { where, params } = await stockWhere(filter);
-  return sql<{ name: string; items: number; units: number; value: number; billable: number }>(
-    `select coalesce(l.name, 'No location') as name, count(i.id)::int as items, coalesce(sum(i.quantity), 0)::int as units,
-            coalesce(sum(i.quantity * i.unit_cost), 0)::float8 as value,
-            coalesce(sum(i.quantity * i.customer_price), 0)::float8 as billable
-     from items i left join locations l on l.id = i.location_id
-     where ${where.join(" and ")}
-     group by l.name order by value desc`,
+  const warehouse = await sql<{ name: string; items: number; units: number; value: number; billable: number }>(
+    `select 'Warehouse' as name,
+            count(*) filter (where warehouse_qty > 0)::int as items,
+            coalesce(sum(warehouse_qty), 0)::int as units,
+            coalesce(sum(warehouse_qty * unit_cost), 0)::float8 as value,
+            coalesce(sum(warehouse_qty * customer_price), 0)::float8 as billable
+     from (
+       select i.unit_cost, i.customer_price,
+              (i.quantity - coalesce((select sum(cs.quantity) from car_stock cs where cs.item_id = i.id), 0))::int as warehouse_qty
+       from items i
+       where ${where.join(" and ")}
+     ) stock`,
     params,
   );
+  const cars = await sql<{ name: string; items: number; units: number; value: number; billable: number }>(
+    `select l.name, count(*) filter (where cs.quantity > 0)::int as items,
+            coalesce(sum(cs.quantity), 0)::int as units,
+            coalesce(sum(cs.quantity * i.unit_cost), 0)::float8 as value,
+            coalesce(sum(cs.quantity * i.customer_price), 0)::float8 as billable
+     from locations l
+     join car_stock cs on cs.location_id = l.id
+     join items i on i.id = cs.item_id
+     where l.kind = 'car' and ${where.join(" and ")}
+     group by l.name
+     order by value desc`,
+    params,
+  );
+  return [...warehouse, ...cars].sort((a, b) => b.value - a.value);
 }
 
 async function usageWhere(filter: ReportUsageFilter): Promise<{ where: string[]; params: unknown[] }> {

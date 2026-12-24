@@ -54,15 +54,17 @@ smaller server bundle the Dockerfile copies.
 ## Features
 
 - **Items**: SKU, barcode, category, location, quantity, reorder threshold/quantity, cost, supplier, archive.
+  Each SKU stays one catalog item. Quantity is split between the warehouse and each car. Existing quantities stay in the warehouse until someone transfers them.
 - **Low stock**: per-item thresholds, dashboard alerts, suggested order quantities, reorder CSV.
-- **Stock movements**: every stock in / out / count adjustment records who, why, ticket/PO reference, and optionally the customer
-  and customer device the stock went to. Quantities change only through movements.
+- **Cars**: one stock location per car. Technicians can transfer units from the warehouse onto a car, or back. A transfer changes the warehouse and car counts and leaves total on-hand unchanged. It is not a checkout or a stock-out.
+- **Stock movements**: every stock in / out / transfer / count adjustment records who, why, ticket/PO reference, and optionally the customer
+  and customer device the stock went to. Quantities change only through movements. Warehouse adjustments stay with Inventory Managers and Admins. A manager car count can set the counted car quantity and records missing units as used.
 - **Scan**: camera scanning of barcodes and QR codes (needs HTTPS, e.g. the published app), plus manual / USB scanner entry.
   Matches item barcode or SKU, device asset tag or serial; record movements right from the result.
 - **Technician checkout**: Staff and admins start an onsite job or other checkout, then scan a barcode or SKU or type an item name (re-scan adds quantity),
-  then process the batch. Stock-out movements stay linked to the open session. On return, unused items are scanned or
-  quantities adjusted; check-in writes stock-in movements for returns, records the remainder as used, and closes the
-  session. Read-only users can view sessions. Checkout stays in Stockroom and never writes to HaloPSA or NinjaOne.
+  then process the batch. Stock can come from the warehouse or a car. Stock-out movements stay linked to the open session. On return, unused items are scanned or
+  quantities adjusted; check-in writes stock-in movements for returns to the place they came from, records the remainder as used, and closes the
+  session. If a technician used car stock without a checkout, check-in can add those items: used units come off the car, and any shortfall is taken from the warehouse at that moment. Read-only users can view sessions. Checkout stays in Stockroom and never writes to HaloPSA or NinjaOne.
 - **Labels**: QR + Code 128 labels for items and asset tags; Avery 5160 letter sheets or 2.25″×1.25″ label printers.
   Devices assigned to a customer print the **SysTec, LLC logo**, the computer name and the existing asset ID,
   not the customer's name or contact details. The computer name comes from **Computer name (hostname)**,
@@ -75,7 +77,7 @@ smaller server bundle the Dockerfile copies.
   optionally record **Replaced by** (an existing device for the same customer, or a newly created one). The
   successor shows **Replaces**, both histories log the link, and the devices list and CSV include those asset
   tags. Replacement links stay in Stockroom and are never written to HaloPSA or NinjaOne.
-- **Accounts & roles**: Admin, Inventory Manager, Technician, and Read-only. Technicians can run checkout/check-in
+- **Accounts & roles**: Admin, Inventory Manager, Technician, and Read-only. Technicians can run checkout/check-in, transfer stock to a car,
   and create/manage customer assets, but cannot create or edit stock items. Admins manage roles, passwords
   (in self-hosted Docker mode), and account deactivation on `/accounts`. The preview build is always read-only.
 - **Reports**: stock value by category/location, most used items, stock issued by customer; CSV exports.
