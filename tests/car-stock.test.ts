@@ -9,6 +9,7 @@ import {
   splitUnaccountedUse,
   transferReason,
   validateTransferQuantity,
+  warehouseCountChange,
   warehouseQuantity,
 } from "../src/lib/car-stock-rules";
 import { mergeCheckoutLines } from "../src/lib/checkout-rules";
@@ -25,6 +26,19 @@ async function migratedDb() {
 test("warehouse quantity is total on hand minus car stock", () => {
   assert.equal(warehouseQuantity(10, []), 10);
   assert.equal(warehouseQuantity(10, [3, 2]), 5);
+});
+
+test("a warehouse count sets the counted warehouse quantity and leaves cars alone", () => {
+  assert.deepEqual(warehouseCountChange(6, 6), { change: 0, warehouseAfter: 6 });
+  assert.deepEqual(warehouseCountChange(6, 9), { change: 3, warehouseAfter: 9 });
+  assert.deepEqual(warehouseCountChange(6, 2), { change: -4, warehouseAfter: 2 });
+  assert.deepEqual(warehouseCountChange(0, 4), { change: 4, warehouseAfter: 4 });
+  const total = 10;
+  const cars = 4;
+  const counted = warehouseCountChange(warehouseQuantity(total, [cars]), 3);
+  assert.equal(counted.warehouseAfter, 3);
+  assert.equal(total + counted.change, 7);
+  assert.equal(cars, 4);
 });
 
 test("a transfer keeps total on-hand unchanged", () => {

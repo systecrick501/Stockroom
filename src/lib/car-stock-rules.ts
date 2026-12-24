@@ -7,6 +7,17 @@ export function warehouseQuantity(totalOnHand: number, carQuantities: number[]):
   return totalOnHand - onCars;
 }
 
+/** Count sets the warehouse quantity. Car quantities stay put, so total on-hand moves by the same difference. */
+export function warehouseCountChange(warehouse: number, counted: number): { change: number; warehouseAfter: number } {
+  if (!Number.isInteger(counted) || counted < 0) {
+    throw new CarStockError("Counted quantity must be zero or more.");
+  }
+  if (!Number.isInteger(warehouse) || warehouse < 0) {
+    throw new CarStockError("Warehouse quantity cannot be negative.");
+  }
+  return { change: counted - warehouse, warehouseAfter: counted };
+}
+
 export function sourceKey(sourceLocationId: StockSource): number {
   return sourceLocationId ?? 0;
 }
