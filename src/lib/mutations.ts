@@ -1,6 +1,7 @@
 import "server-only";
 import { can, type Viewer } from "./auth";
 import { lockItemStock } from "./car-stock";
+import { CarStockError, warehouseCountChange } from "./car-stock-rules";
 import { one, sql, transaction } from "./db";
 import { DEVICE_STATUSES, type DeviceStatus } from "./queries";
 import { belowTargetMargin } from "./margin";
@@ -139,6 +140,8 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
     ? decimal(body, "receipt_total", "Receipt total")
     : null;
   const purchasePrice = receiptTotal === null ? null : Math.round((receiptTotal / quantity) * 100) / 100;
+  // Read settings before the transaction. A nested local query would wait on PGlite and freeze Count.
+  const markupPercent = await getTargetMarkupPercent();
 
   return transaction(async (q) => {
     const stock = await lockItemStock(q, itemId);
@@ -147,7 +150,16 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
       [itemId],
     );
     if (!priced) throw new ValidationError("Item not found");
-    const change = type === "in" ? quantity : type === "out" ? -quantity : quantity - stock.warehouse;
+    let change: number;
+    if (type === "adjust") {
+      try {
+        change = warehouseCountChange(stock.warehouse, quantity).change;
+      } catch (error) {
+        throw error instanceof CarStockError ? new ValidationError(error.message) : error;
+      }
+    } else {
+      change = type === "in" ? quantity : -quantity;
+    }
     if (change === 0) throw new ValidationError("The counted quantity matches what's in the warehouse; nothing to adjust");
     const warehouseAfter = stock.warehouse + change;
     if (warehouseAfter < 0) throw new ValidationError(`Warehouse only has ${stock.warehouse} on hand`);
@@ -176,7 +188,7 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
       warehouse: warehouseAfter,
       unit_cost: nextCost,
       customer_price: priced.customer_price,
-      below_margin: belowTargetMargin(nextCost, priced.customer_price, await getTargetMarkupPercent()),
+      below_margin: belowTargetMargin(nextCost, priced.customer_price, markupPercent),
     };
   });
 }
