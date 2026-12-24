@@ -3,7 +3,9 @@ import type { Viewer } from "./auth";
 import { one, sql, transaction } from "./db";
 import {
   CarStockError,
+  bulkTransferShortage,
   carCountChange,
+  mergeBulkTransferLines,
   splitUnaccountedUse,
   transferReason,
   validateTransferQuantity,
@@ -143,14 +145,54 @@ export async function changeCarQuantity(q: Query, itemId: number, locationId: nu
   return current + delta;
 }
 
-export async function transferStock(body: Body, viewer: Viewer) {
-  const itemId = integer(body, "item_id", { required: true, min: 1, label: "Item" })!;
-  const carId = integer(body, "car_location_id", { required: true, min: 1, label: "Car" })!;
-  const quantity = integer(body, "quantity", { required: true, min: 1, max: 1_000_000, label: "Quantity" })!;
+type TransferDirection = "to_car" | "to_warehouse";
+
+function parseTransferDirection(body: Body): TransferDirection {
   const direction = text(body, "direction", { required: true, max: 20, label: "Direction" });
   if (direction !== "to_car" && direction !== "to_warehouse") {
     throw new ValidationError("Transfer direction must be to a car or back to the warehouse.");
   }
+  return direction;
+}
+
+async function recordTransfer(
+  q: Query,
+  itemId: number,
+  carId: number,
+  quantity: number,
+  direction: TransferDirection,
+  carName: string,
+  totalQuantity: number,
+  viewer: Viewer,
+) {
+  if (direction === "to_car") await changeCarQuantity(q, itemId, carId, quantity);
+  else await changeCarQuantity(q, itemId, carId, -quantity);
+  const fromName = direction === "to_car" ? "Warehouse" : carName;
+  const toName = direction === "to_car" ? carName : "Warehouse";
+  const [row] = await q<{ id: number }>(
+    `insert into stock_movements
+       (item_id, movement_type, quantity_change, quantity_after, reason, from_location_id, to_location_id,
+        transfer_quantity, user_sub, user_name)
+     values ($1, 'transfer', 0, $2, $3, $4, $5, $6, $7, $8) returning id`,
+    [
+      itemId,
+      totalQuantity,
+      transferReason(quantity, fromName, toName),
+      direction === "to_car" ? null : carId,
+      direction === "to_car" ? carId : null,
+      quantity,
+      viewer.sub,
+      viewer.name,
+    ],
+  );
+  return row.id;
+}
+
+export async function transferStock(body: Body, viewer: Viewer) {
+  const itemId = integer(body, "item_id", { required: true, min: 1, label: "Item" })!;
+  const carId = integer(body, "car_location_id", { required: true, min: 1, label: "Car" })!;
+  const quantity = integer(body, "quantity", { required: true, min: 1, max: 1_000_000, label: "Quantity" })!;
+  const direction = parseTransferDirection(body);
 
   return transaction(async (q) => {
     const car = await requireCar(q, carId);
@@ -162,32 +204,76 @@ export async function transferStock(body: Body, viewer: Viewer) {
     } catch (error) {
       asValidation(error);
     }
-    if (direction === "to_car") await changeCarQuantity(q, itemId, carId, quantity);
-    else await changeCarQuantity(q, itemId, carId, -quantity);
-    const fromName = direction === "to_car" ? "Warehouse" : car.name;
-    const toName = direction === "to_car" ? car.name : "Warehouse";
-    const [row] = await q<{ id: number }>(
-      `insert into stock_movements
-         (item_id, movement_type, quantity_change, quantity_after, reason, from_location_id, to_location_id,
-          transfer_quantity, user_sub, user_name)
-       values ($1, 'transfer', 0, $2, $3, $4, $5, $6, $7, $8) returning id`,
-      [
-        itemId,
-        stock.item.quantity,
-        transferReason(quantity, fromName, toName),
-        direction === "to_car" ? null : carId,
-        direction === "to_car" ? carId : null,
-        quantity,
-        viewer.sub,
-        viewer.name,
-      ],
-    );
+    const id = await recordTransfer(q, itemId, carId, quantity, direction, car.name, stock.item.quantity, viewer);
     const next = await lockItemStock(q, itemId);
     return {
-      id: row.id,
+      id,
       quantity: next.item.quantity,
       warehouse: next.warehouse,
       car: next.cars.find((entry) => entry.location_id === carId)?.quantity ?? 0,
+    };
+  });
+}
+
+/** Restock a car or consolidate it: each line is a transfer, and one short line rejects the whole save. */
+export async function transferStockBulk(body: Body, viewer: Viewer) {
+  const carId = integer(body, "car_location_id", { required: true, min: 1, label: "Car" })!;
+  const direction = parseTransferDirection(body);
+  const rawLines = Array.isArray(body.lines) ? body.lines : [];
+  let lines;
+  try {
+    lines = mergeBulkTransferLines(
+      rawLines.map((line) => {
+        const row = line as Record<string, unknown>;
+        return {
+          item_id: integer(row, "item_id", { required: true, min: 1, label: "Item" })!,
+          quantity: integer(row, "quantity", { required: true, min: 1, max: 1_000_000, label: "Quantity" })!,
+        };
+      }),
+    );
+  } catch (error) {
+    asValidation(error);
+  }
+
+  return transaction(async (q) => {
+    const car = await requireCar(q, carId);
+    const locked = [];
+    for (const line of [...lines].sort((a, b) => a.item_id - b.item_id)) {
+      const stock = await lockItemStock(q, line.item_id);
+      const onCar = stock.cars.find((row) => row.location_id === carId)?.quantity ?? 0;
+      locked.push({ line, stock, onCar });
+    }
+    const placeName = direction === "to_car" ? "Warehouse" : car.name;
+    for (const row of locked) {
+      const available = direction === "to_car" ? row.stock.warehouse : row.onCar;
+      const shortage = bulkTransferShortage(row.stock.item.name, available, row.line.quantity, placeName);
+      if (shortage) throw new ValidationError(shortage);
+    }
+    const saved = [];
+    for (const row of locked) {
+      const id = await recordTransfer(
+        q,
+        row.line.item_id,
+        carId,
+        row.line.quantity,
+        direction,
+        car.name,
+        row.stock.item.quantity,
+        viewer,
+      );
+      saved.push({
+        id,
+        item_id: row.line.item_id,
+        name: row.stock.item.name,
+        quantity: row.line.quantity,
+      });
+    }
+    return {
+      car_id: carId,
+      car_name: car.name,
+      direction,
+      lines: saved,
+      units: saved.reduce((sum, line) => sum + line.quantity, 0),
     };
   });
 }
