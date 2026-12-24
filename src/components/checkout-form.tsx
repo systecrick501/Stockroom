@@ -4,6 +4,7 @@ import type { IScannerControls } from "@zxing/browser";
 import { Camera, CameraOff, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { deviceChoiceLabel } from "@/lib/device-label";
 import { api } from "./api";
 
 const SAME_CODE_MS = 1500;
@@ -11,15 +12,40 @@ const SAME_CODE_MS = 1500;
 type Customer = { id: number; name: string };
 type Device = { id: number; asset_tag: string; label: string; customer_id: number | null };
 type LoanerDevice = { id: number; asset_tag: string; label: string };
-type CatalogItem = { id: number; sku: string; name: string; barcode: string | null; quantity: number };
-type PendingLine = { item_id: number; sku: string; name: string; quantity: number; on_hand: number };
-type LookupItem = { id: number; sku: string; name: string; quantity: number };
+type Car = { id: number; name: string };
+type CatalogItem = {
+  id: number;
+  sku: string;
+  name: string;
+  barcode: string | null;
+  quantity: number;
+  warehouse_quantity: number;
+  car_quantities: Record<string, number>;
+};
+type PendingLine = {
+  item_id: number;
+  sku: string;
+  name: string;
+  quantity: number;
+  on_hand: number;
+  source_location_id: number | null;
+  source_name: string;
+};
+type LookupItem = {
+  id: number;
+  sku: string;
+  name: string;
+  quantity: number;
+  warehouse_quantity?: number;
+  car_quantities?: Record<string, number>;
+};
 
 export function CheckoutForm({
   customers,
   devices,
   loanerDevices,
   items,
+  cars,
   initialKind = "onsite",
   initialCustomerId = "",
   initialLoanerId = "",
@@ -28,6 +54,7 @@ export function CheckoutForm({
   devices: Device[];
   loanerDevices: LoanerDevice[];
   items: CatalogItem[];
+  cars: Car[];
   initialKind?: "onsite" | "other" | "loan";
   initialCustomerId?: string;
   initialLoanerId?: string;
@@ -40,6 +67,8 @@ export function CheckoutForm({
   const [dueDate, setDueDate] = useState("");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
+  const [carId, setCarId] = useState("");
+  const [sourceId, setSourceId] = useState("");
   const [query, setQuery] = useState("");
   const [lines, setLines] = useState<PendingLine[]>([]);
   const [choices, setChoices] = useState<LookupItem[]>([]);
@@ -70,20 +99,42 @@ export function CheckoutForm({
       .slice(0, 10);
   }, [items, query]);
 
+  const sourceLocationId = sourceId ? Number(sourceId) : null;
+  const sourceName = sourceLocationId ? (cars.find((car) => car.id === sourceLocationId)?.name ?? "Car") : "Warehouse";
+
+  const availableAtSource = useCallback((item: LookupItem) => {
+    const catalog = items.find((row) => row.id === item.id);
+    const warehouse = item.warehouse_quantity ?? catalog?.warehouse_quantity ?? item.quantity;
+    if (!sourceLocationId) return warehouse;
+    const carsQty = item.car_quantities ?? catalog?.car_quantities ?? {};
+    return Number(carsQty[String(sourceLocationId)] ?? 0);
+  }, [items, sourceLocationId]);
+
   const addItem = useCallback((item: LookupItem) => {
     setChoices([]);
     setError(null);
+    const onHand = availableAtSource(item);
     setLines((current) => {
-      const existing = current.find((line) => line.item_id === item.id);
+      const existing = current.find((line) => line.item_id === item.id && line.source_location_id === sourceLocationId);
       if (existing) {
         return current.map((line) =>
-          line.item_id === item.id ? { ...line, quantity: line.quantity + 1, on_hand: item.quantity } : line,
+          line.item_id === item.id && line.source_location_id === sourceLocationId
+            ? { ...line, quantity: line.quantity + 1, on_hand: onHand }
+            : line,
         );
       }
-      return [...current, { item_id: item.id, sku: item.sku, name: item.name, quantity: 1, on_hand: item.quantity }];
+      return [...current, {
+        item_id: item.id,
+        sku: item.sku,
+        name: item.name,
+        quantity: 1,
+        on_hand: onHand,
+        source_location_id: sourceLocationId,
+        source_name: sourceName,
+      }];
     });
-    setStatus(`Added ${item.name}`);
-  }, []);
+    setStatus(`Added ${item.name} from ${sourceName}`);
+  }, [availableAtSource, sourceLocationId, sourceName]);
 
   const addCode = useCallback(async (code: string) => {
     setError(null);
@@ -158,9 +209,13 @@ export function CheckoutForm({
 
   useEffect(() => stopCamera, [stopCamera]);
 
-  function setQuantity(itemId: number, quantity: number) {
+  function setQuantity(itemId: number, source: number | null, quantity: number) {
     setLines((current) =>
-      current.map((line) => (line.item_id === itemId ? { ...line, quantity: Math.max(1, quantity) } : line)),
+      current.map((line) =>
+        line.item_id === itemId && line.source_location_id === source
+          ? { ...line, quantity: Math.max(1, quantity) }
+          : line,
+      ),
     );
   }
 
@@ -177,7 +232,12 @@ export function CheckoutForm({
         device_id: deviceId || null,
         loaner_device_id: kind === "loan" ? loanerDeviceId || null : null,
         due_date: kind === "loan" ? dueDate || "" : "",
-        lines: lines.map((line) => ({ item_id: line.item_id, quantity: line.quantity })),
+        car_location_id: carId || sourceId || null,
+        lines: lines.map((line) => ({
+          item_id: line.item_id,
+          quantity: line.quantity,
+          source_location_id: line.source_location_id,
+        })),
       });
       router.push(`/checkout/${result.id}`);
       router.refresh();
@@ -239,7 +299,7 @@ export function CheckoutForm({
                     >
                       <option value="">No loaner device (accessories only)</option>
                       {loanerDevices.map((d) => (
-                        <option key={d.id} value={d.id}>{d.asset_tag}{d.label ? ` · ${d.label}` : ""}</option>
+                        <option key={d.id} value={d.id}>{deviceChoiceLabel(d.asset_tag, d.label)}</option>
                       ))}
                     </select>
                   </div>
@@ -266,8 +326,30 @@ export function CheckoutForm({
                 <select id="checkout-device" className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
                   <option value="">No device</option>
                   {visibleDevices.map((d) => (
-                    <option key={d.id} value={d.id}>{d.asset_tag}{d.label ? ` · ${d.label}` : ""}</option>
+                    <option key={d.id} value={d.id}>{deviceChoiceLabel(d.asset_tag, d.label)}</option>
                   ))}
+                </select>
+              </div>
+              <div>
+                <label className="field-label" htmlFor="checkout-car">Car on this job (optional)</label>
+                <select id="checkout-car" className="input" value={carId} onChange={(e) => setCarId(e.target.value)}>
+                  <option value="">No car</option>
+                  {cars.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="field-label" htmlFor="checkout-source">Take stock from</label>
+                <select
+                  id="checkout-source"
+                  className="input"
+                  value={sourceId}
+                  onChange={(e) => {
+                    setSourceId(e.target.value);
+                    if (e.target.value) setCarId(e.target.value);
+                  }}
+                >
+                  <option value="">Warehouse</option>
+                  {cars.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
                 </select>
               </div>
               {kind === "loan" && (
@@ -284,17 +366,41 @@ export function CheckoutForm({
               )}
             </>
           ) : (
-            <div>
-              <label className="field-label" htmlFor="checkout-reason">Reason</label>
-              <input
-                id="checkout-reason"
-                className="input"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Van restock, loaner kit…"
-                required
-              />
-            </div>
+            <>
+              <div>
+                <label className="field-label" htmlFor="checkout-reason">Reason</label>
+                <input
+                  id="checkout-reason"
+                  className="input"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Loaner kit, shop use…"
+                  required
+                />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="checkout-car-other">Car on this job (optional)</label>
+                <select id="checkout-car-other" className="input" value={carId} onChange={(e) => setCarId(e.target.value)}>
+                  <option value="">No car</option>
+                  {cars.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="field-label" htmlFor="checkout-source-other">Take stock from</label>
+                <select
+                  id="checkout-source-other"
+                  className="input"
+                  value={sourceId}
+                  onChange={(e) => {
+                    setSourceId(e.target.value);
+                    if (e.target.value) setCarId(e.target.value);
+                  }}
+                >
+                  <option value="">Warehouse</option>
+                  {cars.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
+                </select>
+              </div>
+            </>
           )}
         </div>
 
@@ -380,7 +486,7 @@ export function CheckoutForm({
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium text-slate-900">{item.name}</span>
                         <span className="font-mono text-xs text-slate-500">
-                          {item.sku} · {item.quantity} on hand
+                          {item.sku} · {item.warehouse_quantity} warehouse · {item.quantity} total
                         </span>
                       </span>
                       {pending && (
@@ -421,7 +527,7 @@ export function CheckoutForm({
                       <span className="block truncate font-medium text-slate-900">{item.name}</span>
                       <span className="font-mono text-xs text-slate-500">{item.sku}</span>
                     </span>
-                    <span className="text-sm text-slate-500">{item.quantity} on hand</span>
+                    <span className="text-sm text-slate-500">{item.warehouse_quantity ?? item.quantity} warehouse</span>
                   </button>
                 </li>
               ))}
@@ -444,10 +550,10 @@ export function CheckoutForm({
           ) : (
             <ul className="divide-y divide-slate-100">
               {lines.map((line) => (
-                <li key={line.item_id} className="flex items-center gap-2 px-4 py-3 sm:gap-3 sm:px-5">
+                <li key={`${line.item_id}:${line.source_location_id ?? 0}`} className="flex items-center gap-2 px-4 py-3 sm:gap-3 sm:px-5">
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium text-slate-900">{line.name}</div>
-                    <div className="font-mono text-xs text-slate-500">{line.sku} · {line.on_hand} on hand</div>
+                    <div className="font-mono text-xs text-slate-500">{line.sku} · {line.on_hand} in {line.source_name}</div>
                     {line.quantity > line.on_hand && (
                       <div className="text-xs text-rose-600">More than on hand — checkout will be refused.</div>
                     )}
@@ -458,7 +564,7 @@ export function CheckoutForm({
                       className="btn-secondary px-2 py-1.5"
                       aria-label={`Decrease quantity for ${line.name}`}
                       disabled={saving || line.quantity <= 1}
-                      onClick={() => setQuantity(line.item_id, line.quantity - 1)}
+                      onClick={() => setQuantity(line.item_id, line.source_location_id, line.quantity - 1)}
                     >
                       <Minus className="h-3.5 w-3.5" />
                     </button>
@@ -468,14 +574,14 @@ export function CheckoutForm({
                       className="input w-16 text-center tabular-nums"
                       aria-label={`Quantity for ${line.name}`}
                       value={line.quantity}
-                      onChange={(e) => setQuantity(line.item_id, Number(e.target.value) || 1)}
+                      onChange={(e) => setQuantity(line.item_id, line.source_location_id, Number(e.target.value) || 1)}
                     />
                     <button
                       type="button"
                       className="btn-secondary px-2 py-1.5"
                       aria-label={`Increase quantity for ${line.name}`}
                       disabled={saving}
-                      onClick={() => setQuantity(line.item_id, line.quantity + 1)}
+                      onClick={() => setQuantity(line.item_id, line.source_location_id, line.quantity + 1)}
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -484,7 +590,7 @@ export function CheckoutForm({
                     type="button"
                     className="btn-ghost px-2 text-slate-400 hover:text-rose-600"
                     aria-label={`Remove ${line.name}`}
-                    onClick={() => setLines((current) => current.filter((row) => row.item_id !== line.item_id))}
+                    onClick={() => setLines((current) => current.filter((row) => !(row.item_id === line.item_id && row.source_location_id === line.source_location_id)))}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

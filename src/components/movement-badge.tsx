@@ -1,12 +1,13 @@
-import { ArrowDownLeft, ArrowUpRight, SlidersHorizontal } from "lucide-react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, SlidersHorizontal } from "lucide-react";
 
 const STYLES = {
   in: { cls: "bg-emerald-50 text-emerald-600", Icon: ArrowDownLeft, label: "Stock in" },
   out: { cls: "bg-brand-soft text-brand", Icon: ArrowUpRight, label: "Stock out" },
   adjust: { cls: "bg-amber-50 text-amber-600", Icon: SlidersHorizontal, label: "Adjustment" },
+  transfer: { cls: "bg-sky-50 text-sky-700", Icon: ArrowLeftRight, label: "Transfer" },
 } as const;
 
-export function MovementBadge({ type, withLabel = false }: { type: "in" | "out" | "adjust"; withLabel?: boolean }) {
+export function MovementBadge({ type, withLabel = false }: { type: "in" | "out" | "adjust" | "transfer"; withLabel?: boolean }) {
   const { cls, Icon, label } = STYLES[type];
   if (withLabel) {
     return (

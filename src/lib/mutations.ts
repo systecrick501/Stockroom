@@ -1,5 +1,6 @@
 import "server-only";
 import { can, type Viewer } from "./auth";
+import { lockItemStock } from "./car-stock";
 import { one, sql, transaction } from "./db";
 import { DEVICE_STATUSES, type DeviceStatus } from "./queries";
 import { belowTargetMargin } from "./margin";
@@ -121,8 +122,8 @@ export async function updateItem(id: number, body: Body) {
 }
 
 /**
- * Records a stock movement. `in`/`out` take a positive quantity; `adjust` takes the counted quantity
- * and logs the difference, which is how cycle counts are recorded.
+ * Records a warehouse stock movement. `in`/`out` take a positive quantity; `adjust` takes the counted
+ * warehouse quantity and logs the difference. Car quantities stay put.
  */
 export async function recordMovement(itemId: number, body: Body, viewer: Viewer) {
   const type = oneOf(body, "movement_type", ["in", "out", "adjust"] as const, "Movement type");
@@ -140,19 +141,21 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
   const purchasePrice = receiptTotal === null ? null : Math.round((receiptTotal / quantity) * 100) / 100;
 
   return transaction(async (q) => {
-    const [item] = await q<{ quantity: number; unit_cost: number; customer_price: number; sku: string; name: string }>(
-      "select quantity, unit_cost::float8 as unit_cost, customer_price::float8 as customer_price, sku, name from items where id = $1 for update",
+    const stock = await lockItemStock(q, itemId);
+    const [priced] = await q<{ unit_cost: number; customer_price: number }>(
+      "select unit_cost::float8 as unit_cost, customer_price::float8 as customer_price from items where id = $1",
       [itemId],
     );
-    if (!item) throw new ValidationError("Item not found");
-    const change = type === "in" ? quantity : type === "out" ? -quantity : quantity - item.quantity;
-    if (change === 0) throw new ValidationError("The counted quantity matches what's on hand; nothing to adjust");
-    const after = item.quantity + change;
-    if (after < 0) throw new ValidationError(`Only ${item.quantity} on hand`);
+    if (!priced) throw new ValidationError("Item not found");
+    const change = type === "in" ? quantity : type === "out" ? -quantity : quantity - stock.warehouse;
+    if (change === 0) throw new ValidationError("The counted quantity matches what's in the warehouse; nothing to adjust");
+    const warehouseAfter = stock.warehouse + change;
+    if (warehouseAfter < 0) throw new ValidationError(`Warehouse only has ${stock.warehouse} on hand`);
+    const after = stock.item.quantity + change;
     // Blend the receipt into unit cost so stock value stays quantity times what was paid.
     const nextCost = receiptTotal === null
-      ? item.unit_cost
-      : Math.round((((item.quantity * item.unit_cost) + receiptTotal) / after) * 100) / 100;
+      ? priced.unit_cost
+      : Math.round((((stock.item.quantity * priced.unit_cost) + receiptTotal) / after) * 100) / 100;
     await q("update items set quantity = $2, unit_cost = $3, updated_at = now() where id = $1", [itemId, after, nextCost]);
     const [row] = await q<{ id: number }>(
       `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, reference, customer_id,
@@ -164,15 +167,16 @@ export async function recordMovement(itemId: number, body: Body, viewer: Viewer)
       await q(
         `insert into device_events (device_id, event_type, note, user_sub, user_name)
          values ($1, 'part_used', $2, $3, $4)`,
-        [deviceId, `${Math.abs(change)} × ${item.name} (${item.sku}) ${change > 0 ? "returned to stock from" : "used on"} this device${reason ? `: ${reason}` : ""}`, viewer.sub, viewer.name],
+        [deviceId, `${Math.abs(change)} × ${stock.item.name} (${stock.item.sku}) ${change > 0 ? "returned to stock from" : "used on"} this device${reason ? `: ${reason}` : ""}`, viewer.sub, viewer.name],
       );
     }
     return {
       id: row.id,
       quantity: after,
+      warehouse: warehouseAfter,
       unit_cost: nextCost,
-      customer_price: item.customer_price,
-      below_margin: belowTargetMargin(nextCost, item.customer_price, await getTargetMarkupPercent()),
+      customer_price: priced.customer_price,
+      below_margin: belowTargetMargin(nextCost, priced.customer_price, await getTargetMarkupPercent()),
     };
   });
 }

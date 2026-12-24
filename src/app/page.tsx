@@ -221,7 +221,7 @@ export default async function DashboardPage() {
                     <Badge tone="amber">{STATUS_LABELS[d.status]}</Badge>
                   </Link>
                   <div className="mt-0.5 text-xs text-slate-500">
-                    {d.make} {d.model} · {d.customer_name ?? "Unassigned"}
+                    {d.hostname || "No hostname"} · {d.customer_name ?? "Unassigned"}
                   </div>
                 </li>
               ))}

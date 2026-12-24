@@ -18,7 +18,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Pr
       <PageHeader
         back={{ href: "/items", label: "Items" }}
         title="Stock movements"
-        description="Every stock in, stock out and count adjustment, with who did it and why."
+        description="Every stock in, stock out, transfer and count adjustment, with who did it and why."
         actions={<a href={`/api/export/movements${exportQuery ? `?${exportQuery}` : ""}`} className="btn-secondary">Export CSV</a>}
       />
       <form className="card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_160px_160px_160px_auto]">
@@ -28,6 +28,7 @@ export default async function MovementsPage({ searchParams }: { searchParams: Pr
           <option value="in">Stock in</option>
           <option value="out">Stock out</option>
           <option value="adjust">Adjustments</option>
+          <option value="transfer">Transfers</option>
         </select>
         <input type="date" name="from" defaultValue={filter.from} className="input" aria-label="From date" />
         <input type="date" name="to" defaultValue={filter.to} className="input" aria-label="To date" />

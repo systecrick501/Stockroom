@@ -4,6 +4,7 @@ import { ArchiveButton } from "@/components/archive-button";
 import { DeleteItemButton } from "@/components/delete-item-button";
 import { MovementForm } from "@/components/movement-form";
 import { MovementTable } from "@/components/movement-table";
+import { TransferForm } from "@/components/transfer-form";
 import { Badge, Card, Field, PageHeader, StockBadge } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
@@ -11,6 +12,7 @@ import { formatMoney } from "@/lib/format";
 import { belowTargetMargin, formatMarkupPercent, markupPercent, minCustomerPrice } from "@/lib/margin";
 import { getTargetMarkupPercent } from "@/lib/margin-settings";
 import { assetTagOrderSql } from "@/lib/asset-tag-order";
+import { getItemStockSplit, listCars } from "@/lib/car-stock";
 import { getItem, listMovements } from "@/lib/queries";
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
@@ -21,17 +23,20 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   if (!item) notFound();
   const canEdit = can(viewer, "manage_items");
   const canSeeCost = canEdit;
-  const [movements, customers, devices, targetMarkup] = await Promise.all([
+  const [movements, customers, devices, targetMarkup, split, cars] = await Promise.all([
     listMovements({ itemId: id, limit: 200 }),
     canEdit ? sql<{ id: number; name: string }>("select id, name from customers order by name") : [],
     canEdit
       ? sql<{ id: number; asset_tag: string; label: string; customer_id: number | null }>(
-          `select id, asset_tag, trim(make || ' ' || model) as label, customer_id from devices
+          `select id, asset_tag, trim(hostname) as label, customer_id from devices
            where status <> 'retired' order by ${assetTagOrderSql("asset_tag")}`,
         )
       : [],
     canSeeCost ? getTargetMarkupPercent() : Promise.resolve(20),
+    getItemStockSplit(id),
+    listCars(),
   ]);
+  const warehouseQty = split?.warehouse ?? item.warehouse_quantity;
   const markupLabel = formatMarkupPercent(targetMarkup);
   const belowMargin = canSeeCost && belowTargetMargin(item.unit_cost, item.customer_price, targetMarkup);
 
@@ -59,11 +64,12 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           <div className={`grid grid-cols-2 gap-4 ${canSeeCost ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
             <div className="card p-4">
               <div className="text-xs text-slate-500">On hand</div>
               <div className="mt-1 text-3xl font-semibold tabular-nums">{item.quantity}</div>
+              <div className="mt-1 text-xs text-slate-500">Warehouse {warehouseQty}</div>
             </div>
             <div className="card p-4">
               <div className="text-xs text-slate-500">Alert at or below</div>
@@ -86,6 +92,10 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
             <dl className="grid gap-4 sm:grid-cols-3">
               <Field label="Category">{item.category}</Field>
               <Field label="Location">{item.location}</Field>
+              <Field label="Warehouse">{warehouseQty}</Field>
+              {(split?.cars ?? []).map((car) => (
+                <Field key={car.location_id} label={car.name}>{car.quantity}</Field>
+              ))}
               <Field label="Supplier">{item.supplier}</Field>
               <Field label="Barcode"><span className="font-mono">{item.barcode ?? `${item.sku} (SKU)`}</span></Field>
               {canSeeCost && <Field label="Unit cost">{formatMoney(item.unit_cost)}</Field>}
@@ -112,18 +122,28 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
           </Card>
         </div>
 
-        <div>
+        <div className="min-w-0 space-y-6">
+          {can(viewer, "checkout") && !item.archived && (
+            <Card title="Transfer stock">
+              <TransferForm
+                items={[{ id: item.id, sku: item.sku, name: item.name, warehouse_quantity: warehouseQty }]}
+                cars={cars}
+                defaultItemId={item.id}
+                lockItem
+              />
+            </Card>
+          )}
           {canEdit && !item.archived ? (
-            <Card title="Record stock movement" className="lg:sticky lg:top-6">
-              <MovementForm itemId={item.id} onHand={item.quantity} unitCost={item.unit_cost} customerPrice={item.customer_price} customers={customers} devices={devices} markupPercent={targetMarkup} compact />
+            <Card title="Record warehouse movement" className="lg:sticky lg:top-6">
+              <MovementForm itemId={item.id} onHand={warehouseQty} unitCost={item.unit_cost} customerPrice={item.customer_price} customers={customers} devices={devices} markupPercent={targetMarkup} compact />
             </Card>
           ) : (
-            <Card title="Record stock movement">
+            <Card title="Record warehouse movement">
               <p className="text-sm text-slate-500">
                 {item.archived
                   ? "Restore this item to record movements."
                   : can(viewer, "checkout")
-                    ? "Use Checkout to take stock for a job. Direct stock adjustments require Inventory Manager or Admin."
+                    ? "Use Checkout to take stock for a job, or transfer stock to a car. Direct warehouse adjustments require Inventory Manager or Admin."
                     : "You have read-only access."}
               </p>
             </Card>

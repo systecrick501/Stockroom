@@ -27,8 +27,8 @@ test("checkout lines merge rescans and reject empty or invalid quantities", () =
       { item_id: 1, quantity: 2 },
     ]),
     [
-      { item_id: 1, quantity: 3 },
-      { item_id: 2, quantity: 3 },
+      { item_id: 1, quantity: 3, source_location_id: null },
+      { item_id: 2, quantity: 3, source_location_id: null },
     ],
   );
   assert.throws(() => mergeCheckoutLines([]), /Scan at least one item/);

@@ -12,8 +12,14 @@ export const POST = route("manage_taxonomy", async ({ body }) => {
   const name = text(body, "name", { required: true, max: 100, label: "Name" });
   const t = table(body);
   const description = t === "locations" ? text(body, "description", { max: 300 }) : null;
+  const locationKind = t === "locations"
+    ? oneOf({ kind: body.location_kind ?? "warehouse" }, "kind", ["warehouse", "car"] as const, "Location type")
+    : null;
   const row = t === "locations"
-    ? await one<{ id: number }>("insert into locations (name, description) values ($1, $2) returning id", [name, description])
+    ? await one<{ id: number }>(
+        "insert into locations (name, description, kind) values ($1, $2, $3) returning id",
+        [name, description, locationKind],
+      )
     : await one<{ id: number }>("insert into categories (name) values ($1) returning id", [name]);
   return { id: row!.id };
 });
@@ -32,6 +38,14 @@ export const DELETE = route("manage_taxonomy", async ({ body }) => {
   const column = t === "categories" ? "category_id" : "location_id";
   const used = await one<{ n: number }>(`select count(*)::int as n from items where ${column} = $1`, [id]);
   if (used && used.n > 0) throw new ValidationError(`Still used by ${used.n} item${used.n === 1 ? "" : "s"}; move them first`);
+  if (t === "locations") {
+    const onCar = await one<{ n: number }>(
+      "select coalesce(sum(quantity), 0)::int as n from car_stock where location_id = $1",
+      [id],
+    );
+    if (onCar && onCar.n > 0) throw new ValidationError("Move the stock off this car before deleting it.");
+    await one("delete from car_stock where location_id = $1", [id]);
+  }
   await one(`delete from ${t} where id = $1 returning id`, [id]);
   return { id };
 });
