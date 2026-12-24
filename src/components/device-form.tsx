@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { deviceChoiceLabel } from "@/lib/device-label";
 import { api, formValues } from "./api";
 
 type Option = { id: number; name: string };
@@ -37,7 +38,7 @@ export function DeviceForm({
   customers: Option[];
   suggestedTag?: string;
   defaultCustomerId?: number;
-  replaces?: { id: number; asset_tag: string; customer_id: number | null; assigned_to: string; site: string; device_type: string };
+  replaces?: { id: number; asset_tag: string; hostname: string; customer_id: number | null; assigned_to: string; site: string; device_type: string };
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +71,7 @@ export function DeviceForm({
     <form onSubmit={onSubmit} className="space-y-6">
       {replaces && (
         <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-          This device will replace <span className="font-mono font-medium text-slate-900">{replaces.asset_tag}</span>
+          This device will replace <span className="font-mono font-medium text-slate-900">{deviceChoiceLabel(replaces.asset_tag, replaces.hostname)}</span>
           {replaces.customer_id ? " for the same customer" : ""}. If that device is not retired yet, saving retires it.
         </p>
       )}

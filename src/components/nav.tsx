@@ -10,6 +10,7 @@ import {
   ScanLine,
   Settings,
   ClipboardCheck,
+  Car,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -22,6 +23,7 @@ const LINKS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/scan", label: "Scan", icon: ScanLine },
   { href: "/checkout", label: "Checkout", icon: ClipboardCheck },
+  { href: "/cars", label: "Cars", icon: Car },
   { href: "/items", label: "Items", icon: Boxes },
   { href: "/devices", label: "Customer devices", icon: Laptop },
   { href: "/customers", label: "Customers", icon: Building2 },

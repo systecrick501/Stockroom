@@ -35,8 +35,10 @@ export default async function SettingsPage() {
     sql<{ id: number; name: string; count: number }>(
       "select c.id, c.name, (select count(*)::int from items i where i.category_id = c.id) as count from categories c order by c.name",
     ),
-    sql<{ id: number; name: string; count: number }>(
-      "select l.id, l.name, (select count(*)::int from items i where i.location_id = l.id) as count from locations l order by l.name",
+    sql<{ id: number; name: string; count: number; location_kind: string }>(
+      `select l.id, l.name, l.kind as location_kind,
+              (select count(*)::int from items i where i.location_id = l.id) as count
+       from locations l order by l.name`,
     ),
     one<{ value: string }>("select value from app_settings where key = 'asset_tag_prefix'"),
     nextAssetTag(),

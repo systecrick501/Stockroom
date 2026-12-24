@@ -7,7 +7,7 @@ import {
 } from "./list-columns";
 import { belowTargetMargin, formatMarkupPercent, markupPercent } from "./margin";
 import { getTargetMarkupPercent } from "./margin-settings";
-import { listDevices, listItems, listMovements, lowStockItems, type DeviceRow, type ItemRow } from "./queries";
+import { listDevices, listItems, listMovements, type DeviceRow, type ItemRow } from "./queries";
 
 type Column<T> = [header: string, value: (row: T) => unknown];
 
@@ -39,16 +39,17 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
   switch (report) {
     case "stock-levels":
     case "low-stock": {
-      const rows = report === "low-stock"
-        ? await lowStockItems()
-        : await listItems({
-            q: params.get("q")?.trim() || undefined,
-            category: Number(params.get("category")) || undefined,
-            location: Number(params.get("location")) || undefined,
-            low: params.get("low") === "1",
-            margin: includeCost && params.get("margin") === "1",
-            archived: params.get("archived") === "1",
-          });
+      const rows = await listItems({
+        q: params.get("q")?.trim() || undefined,
+        category: Number(params.get("category")) || undefined,
+        location: Number(params.get("location")) || undefined,
+        low: report === "low-stock" || params.get("low") === "1",
+        margin: includeCost && params.get("margin") === "1",
+        archived: params.get("archived") === "1",
+      });
+      if (report === "low-stock") {
+        rows.sort((a, b) => a.quantity / Math.max(a.reorder_threshold, 1) - b.quantity / Math.max(b.reorder_threshold, 1));
+      }
       const keys = parseColumns(params.get("cols") ?? undefined, ITEM_COLUMNS, [
         "sku", "item", "category", "location", "quantity", "reorder_threshold", "reorder_quantity", "unit_cost", "stock_value", "markup", "customer_price", "billable_value", "barcode", "supplier",
       ], includeCost);
@@ -82,9 +83,13 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
     }
     case "movements": {
       const rows = await listMovements({
+        q: params.get("q")?.trim() || undefined,
         from: params.get("from") ?? undefined,
         to: params.get("to") ?? undefined,
         type: params.get("type") ?? undefined,
+        customerId: Number(params.get("customer")) || undefined,
+        categoryId: Number(params.get("category")) || undefined,
+        locationId: Number(params.get("location")) || undefined,
         limit: 5000,
       });
       return toCsv(rows, [
@@ -99,6 +104,7 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
         ...(includeCost ? [["Receipt total", (r) => (r.receipt_total == null ? "" : r.receipt_total.toFixed(2))], ["Unit cost", (r) => (r.unit_cost == null ? "" : r.unit_cost.toFixed(2))]] as [string, (r: (typeof rows)[number]) => unknown][] : []),
         ["Customer", (r) => r.customer_name],
         ["Device", (r) => r.asset_tag],
+        ["Hostname", (r) => r.hostname],
         ["User", (r) => r.user_name],
       ]);
     }

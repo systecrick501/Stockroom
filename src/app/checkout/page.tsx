@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Badge, Card, EmptyState, PageHeader, ReadOnlyNotice } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { listCheckoutLines, listCheckoutSessions } from "@/lib/checkout";
+import { deviceChoiceLabel } from "@/lib/device-label";
 import { formatDateTime } from "@/lib/format";
 
 function sessionLabel(session: {
@@ -50,6 +51,9 @@ export default async function CheckoutPage() {
                     <Badge>{session.kind === "onsite" ? "Onsite job" : "Other"}</Badge>
                   </div>
                   <p className="mt-1 text-sm text-slate-600">{sessionLabel(session)}</p>
+                  {session.asset_tag && (
+                    <p className="mt-1 font-mono text-sm text-slate-700">{deviceChoiceLabel(session.asset_tag, session.hostname)}</p>
+                  )}
                   <p className="mt-1 text-xs text-slate-500">
                     {session.checked_out_by_name} · {formatDateTime(session.checked_out_at)} · {session.quantity_out} units
                   </p>
@@ -71,6 +75,9 @@ export default async function CheckoutPage() {
                   <div>
                     <div className="font-medium text-slate-900">Checkout #{session.id}</div>
                     <div className="text-xs text-slate-500">{sessionLabel(session)} · {session.checked_out_by_name}</div>
+                    {session.asset_tag && (
+                      <div className="font-mono text-xs text-slate-600">{deviceChoiceLabel(session.asset_tag, session.hostname)}</div>
+                    )}
                   </div>
                   <div className="text-sm text-slate-600">
                     {session.quantity_used} used · {session.quantity_returned} returned

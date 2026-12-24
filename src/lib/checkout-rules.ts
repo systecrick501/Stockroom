@@ -1,6 +1,6 @@
 export type CheckoutKind = "onsite" | "other" | "loan";
 
-export type CheckoutLineInput = { item_id: number; quantity: number };
+export type CheckoutLineInput = { item_id: number; quantity: number; source_location_id?: number | null };
 
 export class CheckoutError extends Error {}
 
@@ -18,7 +18,7 @@ export function mergeCheckoutLines(
   lines: CheckoutLineInput[],
   options: { allowEmpty?: boolean } = {},
 ): CheckoutLineInput[] {
-  const merged = new Map<number, number>();
+  const merged = new Map<string, CheckoutLineInput>();
   for (const line of lines) {
     if (!Number.isInteger(line.item_id) || line.item_id < 1) {
       throw new CheckoutError("Each checkout line needs an item.");
@@ -26,12 +26,22 @@ export function mergeCheckoutLines(
     if (!Number.isInteger(line.quantity) || line.quantity < 1) {
       throw new CheckoutError("Checkout quantities must be at least 1.");
     }
-    merged.set(line.item_id, (merged.get(line.item_id) ?? 0) + line.quantity);
+    const source = line.source_location_id ?? null;
+    if (source !== null && (!Number.isInteger(source) || source < 1)) {
+      throw new CheckoutError("Checkout source must be the warehouse or a car.");
+    }
+    const key = `${line.item_id}:${source ?? 0}`;
+    const current = merged.get(key);
+    merged.set(key, {
+      item_id: line.item_id,
+      quantity: (current?.quantity ?? 0) + line.quantity,
+      source_location_id: source,
+    });
   }
   if (merged.size === 0 && !options.allowEmpty) {
     throw new CheckoutError("Scan at least one item before processing checkout.");
   }
-  return [...merged.entries()].map(([item_id, quantity]) => ({ item_id, quantity }));
+  return [...merged.values()];
 }
 
 export function validateReturnQuantity(quantityOut: number, quantityReturned: number) {

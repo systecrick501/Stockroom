@@ -198,8 +198,8 @@ function CustomerTag({ code, asset, canEdit, path, origin, bar, contact, layout 
 async function LabelPicker() {
   const [items, devices] = await Promise.all([
     sql<{ id: number; sku: string; name: string }>("select id, sku, name from items where not archived order by name"),
-    sql<{ id: number; asset_tag: string; model: string; customer_name: string | null }>(
-      `select d.id, d.asset_tag, d.model, c.name as customer_name from devices d
+    sql<{ id: number; asset_tag: string; hostname: string; customer_name: string | null }>(
+      `select d.id, d.asset_tag, d.hostname, c.name as customer_name from devices d
        left join customers c on c.id = d.customer_id where d.status <> 'retired' order by ${assetTagOrderSql("d.asset_tag")}`,
     ),
   ]);
@@ -208,7 +208,7 @@ async function LabelPicker() {
       <PageHeader title="Print labels" description="Pick items and customer devices to print QR / barcode labels for." />
       <form action="/labels" className="grid gap-6 lg:grid-cols-2">
         <LabelChoices name="items" title="Stock items" rows={items.map((i) => ({ id: i.id, label: i.name, sub: i.sku }))} />
-        <LabelChoices name="devices" title="Customer asset tags" rows={devices.map((d) => ({ id: d.id, label: d.asset_tag, sub: `${d.model} · ${d.customer_name ?? "Our stock"}` }))} />
+        <LabelChoices name="devices" title="Customer asset tags" rows={devices.map((d) => ({ id: d.id, label: d.asset_tag, sub: `${d.hostname.trim() || "No hostname"} · ${d.customer_name ?? "Our stock"}` }))} />
         <div className="lg:col-span-2"><button className="btn-primary">Preview labels</button></div>
       </form>
     </>

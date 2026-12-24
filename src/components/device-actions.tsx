@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { deviceChoiceLabel } from "@/lib/device-label";
 import { api } from "./api";
 
 const STATUSES = [
@@ -17,8 +18,7 @@ const STATUSES = [
 type Candidate = { id: number; asset_tag: string; make: string; model: string; hostname: string };
 
 function candidateLabel(d: Candidate) {
-  const detail = [d.make, d.model].filter(Boolean).join(" ") || d.hostname;
-  return detail ? `${d.asset_tag} · ${detail}` : d.asset_tag;
+  return deviceChoiceLabel(d.asset_tag, d.hostname);
 }
 
 export function DeviceStatusForm({

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { deviceChoiceLabel } from "@/lib/device-label";
 import { MAX_PHOTO_BYTES, PHOTO_ACCEPT } from "@/lib/device-photo-rules";
 
 export type CheckinPhotoDevice = { id: number; asset_tag: string; label: string | null };
@@ -53,7 +54,7 @@ export function CheckinPhotos({
             <select className="input" value={deviceId} onChange={(e) => setDeviceId(Number(e.target.value))}>
               {devices.map((device) => (
                 <option key={device.id} value={device.id}>
-                  {device.asset_tag}{device.label ? ` · ${device.label}` : ""}
+                  {deviceChoiceLabel(device.asset_tag, device.label)}
                 </option>
               ))}
             </select>
@@ -61,8 +62,7 @@ export function CheckinPhotos({
         )}
         {devices.length === 1 && (
           <p className="text-sm text-slate-600">
-            Photo for <span className="font-mono font-medium">{devices[0].asset_tag}</span>
-            {devices[0].label ? ` · ${devices[0].label}` : ""}
+            Photo for <span className="font-mono font-medium">{deviceChoiceLabel(devices[0].asset_tag, devices[0].label)}</span>
           </p>
         )}
         <label className="block">
