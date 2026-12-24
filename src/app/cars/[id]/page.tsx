@@ -35,6 +35,14 @@ export default async function CarPage({ params }: { params: Promise<{ id: string
         back={{ href: "/cars", label: "Cars" }}
         title={car.name}
         description={car.description || "Stock on this car. Transfers move units between the warehouse and this car."}
+        actions={
+          canTransfer && (
+            <>
+              <Link href={`/cars/restock?car=${car.id}`} className="btn-secondary">Restock car</Link>
+              <Link href={`/cars/consolidate?car=${car.id}`} className="btn-secondary">Consolidate stock</Link>
+            </>
+          )
+        }
       />
       <div className="mb-6 grid gap-4 sm:grid-cols-2">
         <div className="card p-4">

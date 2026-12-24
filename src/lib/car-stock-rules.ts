@@ -50,3 +50,44 @@ export function validateTransferQuantity(available: number, quantity: number, pl
     throw new CarStockError(`${placeName} only has ${available} on hand.`);
   }
 }
+
+export type BulkTransferLine = { item_id: number; quantity: number };
+
+export const MAX_BULK_TRANSFER_LINES = 100;
+
+/** Merge duplicate item lines, then require at least one line. */
+export function mergeBulkTransferLines(lines: BulkTransferLine[]): BulkTransferLine[] {
+  if (lines.length > MAX_BULK_TRANSFER_LINES) {
+    throw new CarStockError(`A bulk transfer can include at most ${MAX_BULK_TRANSFER_LINES} lines.`);
+  }
+  const merged = new Map<number, number>();
+  for (const line of lines) {
+    if (!Number.isInteger(line.item_id) || line.item_id < 1) {
+      throw new CarStockError("Each transfer line needs an item.");
+    }
+    if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+      throw new CarStockError("Transfer quantities must be at least 1.");
+    }
+    merged.set(line.item_id, (merged.get(line.item_id) ?? 0) + line.quantity);
+  }
+  if (merged.size === 0) {
+    throw new CarStockError("Add at least one item.");
+  }
+  return [...merged.entries()].map(([item_id, quantity]) => ({ item_id, quantity }));
+}
+
+/** Name the item when a bulk line asks for more than that place has. */
+export function bulkTransferShortage(
+  itemName: string,
+  available: number,
+  quantity: number,
+  placeName: string,
+): string | null {
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    throw new CarStockError("Transfer quantities must be at least 1.");
+  }
+  if (quantity > available) {
+    return `${itemName}: ${placeName} only has ${available} on hand.`;
+  }
+  return null;
+}

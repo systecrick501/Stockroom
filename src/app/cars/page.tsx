@@ -22,6 +22,14 @@ export default async function CarsPage() {
       <PageHeader
         title="Cars"
         description="Each car is one stock location. Transfer units from the warehouse onto a car, or back. A transfer does not change total on-hand."
+        actions={
+          canTransfer && (
+            <>
+              <Link href="/cars/restock" className="btn-secondary">Restock car</Link>
+              <Link href="/cars/consolidate" className="btn-secondary">Consolidate stock</Link>
+            </>
+          )
+        }
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-4 lg:col-span-2">

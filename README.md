@@ -56,7 +56,7 @@ smaller server bundle the Dockerfile copies.
 - **Items**: SKU, barcode, category, location, quantity, reorder threshold/quantity, cost, supplier, archive.
   Each SKU stays one catalog item. Quantity is split between the warehouse and each car. Existing quantities stay in the warehouse until someone transfers them.
 - **Low stock**: per-item thresholds, dashboard alerts, suggested order quantities, reorder CSV.
-- **Cars**: one stock location per car. Technicians can transfer units from the warehouse onto a car, or back. A transfer changes the warehouse and car counts and leaves total on-hand unchanged. It is not a checkout or a stock-out.
+- **Cars**: one stock location per car. Technicians can transfer units from the warehouse onto a car, or back. A transfer changes the warehouse and car counts and leaves total on-hand unchanged. It is not a checkout or a stock-out. **Restock car** moves several warehouse items onto one car in a single save. **Consolidate stock** moves several items from one car back to the warehouse. Each line is recorded as a transfer. If any line asks for more than that place has, the whole save is refused and nothing moves.
 - **Stock movements**: every stock in / out / transfer / count adjustment records who, why, ticket/PO reference, and optionally the customer
   and customer device the stock went to. Quantities change only through movements. Warehouse adjustments stay with Inventory Managers and Admins. A manager car count can set the counted car quantity and records missing units as used.
 - **Scan**: camera scanning of barcodes and QR codes (needs HTTPS, e.g. the published app), plus manual / USB scanner entry.
@@ -77,7 +77,7 @@ smaller server bundle the Dockerfile copies.
   optionally record **Replaced by** (an existing device for the same customer, or a newly created one). The
   successor shows **Replaces**, both histories log the link, and the devices list and CSV include those asset
   tags. Replacement links stay in Stockroom and are never written to HaloPSA or NinjaOne.
-- **Accounts & roles**: Admin, Inventory Manager, Technician, and Read-only. Technicians can run checkout/check-in, transfer stock to a car,
+- **Accounts & roles**: Admin, Inventory Manager, Technician, and Read-only. Technicians can run checkout/check-in, transfer stock to a car, restock a car, consolidate car stock,
   and create/manage customer assets, but cannot create or edit stock items. Admins manage roles, passwords
   (in self-hosted Docker mode), and account deactivation on `/accounts`. The preview build is always read-only.
 - **Reports**: stock value by category/location, most used items, stock issued by customer; CSV exports.

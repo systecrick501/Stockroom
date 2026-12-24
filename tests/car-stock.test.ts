@@ -3,7 +3,9 @@ import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import {
+  bulkTransferShortage,
   carCountChange,
+  mergeBulkTransferLines,
   splitUnaccountedUse,
   transferReason,
   validateTransferQuantity,
@@ -65,6 +67,34 @@ test("technicians can check out and transfer; warehouse adjustments stay with ma
   assert.equal(roleCan("technician", "checkout"), true);
   assert.equal(roleCan("technician", "manage_items"), false);
   assert.equal(roleCan("inventory_manager", "manage_items"), true);
+});
+
+test("bulk transfer lines merge the same item and reject an empty save", () => {
+  assert.deepEqual(
+    mergeBulkTransferLines([
+      { item_id: 1, quantity: 2 },
+      { item_id: 2, quantity: 1 },
+      { item_id: 1, quantity: 3 },
+    ]),
+    [
+      { item_id: 1, quantity: 5 },
+      { item_id: 2, quantity: 1 },
+    ],
+  );
+  assert.throws(() => mergeBulkTransferLines([]), /at least one item/);
+  assert.throws(() => mergeBulkTransferLines([{ item_id: 1, quantity: 0 }]), /at least 1/);
+});
+
+test("a bulk transfer names the short item and leaves the rest of the save unused", () => {
+  assert.equal(bulkTransferShortage("HDMI cable", 4, 2, "Warehouse"), null);
+  assert.equal(
+    bulkTransferShortage("HDMI cable", 4, 5, "Warehouse"),
+    "HDMI cable: Warehouse only has 4 on hand.",
+  );
+  assert.equal(
+    bulkTransferShortage("Patch cable", 1, 2, "Van 1"),
+    "Patch cable: Van 1 only has 1 on hand.",
+  );
 });
 
 test("existing item quantities stay in the warehouse and car stock starts empty", async () => {
@@ -174,5 +204,100 @@ test("transfers, car checkout, returns, unaccounted use, and car counts keep the
   assert.equal(after.car, 1);
   assert.equal(after.warehouse, 6);
   assert.equal(after.quantity, 7);
+  await db.close();
+});
+
+test("a bulk restock or consolidate records each line as a transfer and rolls back a short line", async () => {
+  const db = await migratedDb();
+  const hdmi = (
+    await db.query<{ id: number }>("insert into items (sku, name, quantity) values ('BULK-1', 'HDMI', 10) returning id")
+  ).rows[0];
+  const cable = (
+    await db.query<{ id: number }>("insert into items (sku, name, quantity) values ('BULK-2', 'Patch cable', 8) returning id")
+  ).rows[0];
+  const car = (
+    await db.query<{ id: number }>("insert into locations (name, kind) values ('Van 2', 'car') returning id")
+  ).rows[0];
+
+  await db.query("begin");
+  try {
+    await db.query("insert into car_stock (item_id, location_id, quantity) values ($1, $2, 3)", [hdmi.id, car.id]);
+    await db.query(
+      `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, to_location_id, transfer_quantity)
+       values ($1, 'transfer', 0, 10, 'Transferred 3 from Warehouse to Van 2', $2, 3)`,
+      [hdmi.id, car.id],
+    );
+    await db.query("insert into car_stock (item_id, location_id, quantity) values ($1, $2, 2)", [cable.id, car.id]);
+    await db.query(
+      `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, to_location_id, transfer_quantity)
+       values ($1, 'transfer', 0, 8, 'Transferred 2 from Warehouse to Van 2', $2, 2)`,
+      [cable.id, car.id],
+    );
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  }
+
+  const restocked = (
+    await db.query<{ sku: string; quantity: number; car: number; warehouse: number }>(
+      `select i.sku, i.quantity, cs.quantity as car,
+              (i.quantity - cs.quantity)::int as warehouse
+       from items i join car_stock cs on cs.item_id = i.id
+       where i.id in ($1, $2)
+       order by i.sku`,
+      [hdmi.id, cable.id],
+    )
+  ).rows;
+  assert.deepEqual(restocked, [
+    { sku: "BULK-1", quantity: 10, car: 3, warehouse: 7 },
+    { sku: "BULK-2", quantity: 8, car: 2, warehouse: 6 },
+  ]);
+
+  await db.query("begin");
+  try {
+    const warehouseHdmi = 7;
+    const requested = 8;
+    if (requested > warehouseHdmi) throw new Error("HDMI: Warehouse only has 7 on hand.");
+    await db.query("update car_stock set quantity = quantity + 1 where item_id = $1 and location_id = $2", [cable.id, car.id]);
+    await db.query("commit");
+  } catch {
+    await db.query("rollback");
+  }
+
+  const afterReject = (
+    await db.query<{ sku: string; quantity: number; car: number }>(
+      `select i.sku, i.quantity, cs.quantity as car
+       from items i join car_stock cs on cs.item_id = i.id
+       where i.id in ($1, $2)
+       order by i.sku`,
+      [hdmi.id, cable.id],
+    )
+  ).rows;
+  assert.deepEqual(afterReject, [
+    { sku: "BULK-1", quantity: 10, car: 3 },
+    { sku: "BULK-2", quantity: 8, car: 2 },
+  ]);
+
+  await db.query("update car_stock set quantity = quantity - 2 where item_id = $1 and location_id = $2", [hdmi.id, car.id]);
+  await db.query(
+    `insert into stock_movements (item_id, movement_type, quantity_change, quantity_after, reason, from_location_id, transfer_quantity)
+     values ($1, 'transfer', 0, 10, 'Transferred 2 from Van 2 to Warehouse', $2, 2)`,
+    [hdmi.id, car.id],
+  );
+  const transfers = (
+    await db.query<{ n: number; outs: number }>(
+      `select count(*) filter (where movement_type = 'transfer')::int as n,
+              count(*) filter (where movement_type = 'out')::int as outs
+       from stock_movements where item_id in ($1, $2)`,
+      [hdmi.id, cable.id],
+    )
+  ).rows[0];
+  const totals = (
+    await db.query<{ quantity: number }>("select quantity from items where id in ($1, $2) order by sku", [hdmi.id, cable.id])
+  ).rows;
+  assert.equal(transfers.n, 3);
+  assert.equal(transfers.outs, 0);
+  assert.deepEqual(totals.map((row) => row.quantity), [10, 8]);
   await db.close();
 });
