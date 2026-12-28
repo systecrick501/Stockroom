@@ -77,7 +77,9 @@ async function startLocal(): Promise<PGlite> {
   // Two processes writing one PGlite folder corrupt it, and production builds run
   // several workers, so production builds and servers get a fresh in-memory database.
   const { PGlite } = await import("@electric-sql/pglite");
-  const db = new PGlite(process.env.NODE_ENV === "production" ? undefined : ".pglite");
+  const memory =
+    process.env.NODE_ENV === "production" || process.env.STOCKROOM_PGLITE_MEMORY?.trim() === "1";
+  const db = new PGlite(memory ? undefined : ".pglite");
   try {
     await db.exec("create table if not exists schema_migrations (name text primary key)");
     const done = new Set(

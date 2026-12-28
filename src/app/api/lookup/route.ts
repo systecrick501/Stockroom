@@ -7,26 +7,39 @@ import { MappingError } from "@/lib/mapping-rules";
 import { requireProviderScope } from "@/lib/mappings";
 import { assetTagField, lookupNinjaDevice, ninjaStatus } from "@/lib/ninja";
 import { CatalogError, lookupProduct } from "@/lib/product";
+import { publicLookupItems } from "@/lib/read-api";
 import { PERMISSION_MESSAGES } from "@/lib/roles";
 import { route } from "@/lib/route";
 import { barcodeVariants, parseStockroomUrl } from "@/lib/scan";
 import { oneOf, text, ValidationError } from "@/lib/validate";
 
+type LookupItem = {
+  id: number;
+  sku: string;
+  name: string;
+  quantity: number;
+  reorder_threshold: number;
+  customer_price: number;
+  unit_cost: number;
+  barcode: string | null;
+  location: string | null;
+  warehouse_quantity: number;
+};
+
 export const GET = route("view", async ({ request, viewer }) => {
-  const costColumn = can(viewer, "manage_items") ? ", i.unit_cost::float8 as unit_cost" : "";
   const code = (new URL(request.url).searchParams.get("code") ?? "").trim().slice(0, 200);
   if (!code) return { items: [], devices: [] };
   const target = parseStockroomUrl(code);
   if (target?.kind === "item") {
-    const items = await sql(
-      `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price${costColumn}, i.barcode, l.name as location,
+    const items = await sql<LookupItem>(
+      `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price, i.unit_cost::float8 as unit_cost, i.barcode, l.name as location,
               (i.quantity - coalesce((select sum(cs.quantity) from car_stock cs where cs.item_id = i.id), 0))::int as warehouse_quantity
        from items i left join locations l on l.id = i.location_id
        where not i.archived and i.id = $1
        limit 1`,
       [target.id],
     );
-    return { items, devices: [] };
+    return { items: await publicLookupItems(items, viewer), devices: [] };
   }
   if (target?.kind === "device") {
     const devices = await sql(
@@ -39,8 +52,8 @@ export const GET = route("view", async ({ request, viewer }) => {
     );
     return { items: [], devices };
   }
-  const items = await sql(
-    `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price${costColumn}, i.barcode, l.name as location,
+  const items = await sql<LookupItem>(
+    `select i.id, i.sku, i.name, i.quantity, i.reorder_threshold, i.customer_price::float8 as customer_price, i.unit_cost::float8 as unit_cost, i.barcode, l.name as location,
             (i.quantity - coalesce((select sum(cs.quantity) from car_stock cs where cs.item_id = i.id), 0))::int as warehouse_quantity
      from items i left join locations l on l.id = i.location_id
      where not i.archived and (lower(i.barcode) = any($2::text[]) or lower(i.sku) = lower($1))
@@ -55,7 +68,7 @@ export const GET = route("view", async ({ request, viewer }) => {
      limit 5`,
     [code],
   );
-  return { items, devices };
+  return { items: await publicLookupItems(items, viewer), devices };
 });
 
 // External calls require a deliberate action after the local scan. Never send arbitrary

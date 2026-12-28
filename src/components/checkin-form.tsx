@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { CheckinPhotos, type CheckinPhotoDevice } from "./checkin-photos";
-import { matchCheckoutQuery } from "@/lib/checkout-rules";
+import { carItemsForCheckin, matchCheckoutQuery } from "@/lib/checkout-rules";
 import { deviceChoiceLabel } from "@/lib/device-label";
 
 const SAME_CODE_MS = 1500;
@@ -24,12 +24,21 @@ type Line = {
 
 type Extra = { item_id: number; sku: string; name: string; quantity_used: number };
 type Car = { id: number; name: string };
+type CarStockItem = {
+  location_id: number;
+  item_id: number;
+  sku: string;
+  name: string;
+  barcode: string | null;
+  quantity: number;
+};
 type LoanerInfo = { id: number; asset_tag: string; label: string | null };
 
 export function CheckinForm({
   sessionId,
   lines,
   cars = [],
+  carStock = [],
   carLocationId = null,
   loaner,
   photoDevices = [],
@@ -37,6 +46,7 @@ export function CheckinForm({
   sessionId: number;
   lines: Line[];
   cars?: Car[];
+  carStock?: CarStockItem[];
   carLocationId?: number | null;
   loaner?: LoanerInfo | null;
   photoDevices?: CheckinPhotoDevice[];
@@ -62,6 +72,9 @@ export function CheckinForm({
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
+  const selectedCarId = carId ? Number(carId) : null;
+  const selectedCarName = cars.find((car) => car.id === selectedCarId)?.name ?? "this car";
+
   const filteredLines = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return lines;
@@ -72,6 +85,11 @@ export function CheckinForm({
         (line.barcode?.toLowerCase().includes(q) ?? false),
     );
   }, [lines, query]);
+
+  const visibleCarItems = useMemo(
+    () => carItemsForCheckin(carStock, selectedCarId, query),
+    [carStock, selectedCarId, query],
+  );
 
   const bump = useCallback((line: Line) => {
     setChoices([]);
@@ -108,6 +126,11 @@ export function CheckinForm({
       setStatus(null);
       return;
     }
+    const carMatch = matchCheckoutQuery(code, carItemsForCheckin(carStock, selectedCarId));
+    if (carMatch.exact) {
+      addExtra({ id: carMatch.exact.item_id, sku: carMatch.exact.sku, name: carMatch.exact.name });
+      return;
+    }
     try {
       const result = await api<{ item: { id: number; sku: string; name: string } | null; matches: { id: number; sku: string; name: string }[] }>(
         `/api/checkout/lookup?code=${encodeURIComponent(code)}`,
@@ -134,7 +157,7 @@ export function CheckinForm({
       setChoices([]);
       setError((err as Error).message);
     }
-  }, [addExtra, bump, lines]);
+  }, [addExtra, bump, carStock, lines, selectedCarId]);
 
   const addCodeRef = useRef(addCode);
   addCodeRef.current = addCode;
@@ -244,7 +267,7 @@ export function CheckinForm({
                     id="checkin-item-search"
                     type="search"
                     className="input pl-9"
-                    placeholder="Search items, or scan a used item that was not checked out…"
+                    placeholder="Search checkout items, or car items used on this job…"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
@@ -254,6 +277,12 @@ export function CheckinForm({
                         if (!trimmed) return;
                         if (filteredLines.length === 1) {
                           bump(filteredLines[0]);
+                        } else if (filteredLines.length === 0 && visibleCarItems.length === 1) {
+                          addExtra({
+                            id: visibleCarItems[0].item_id,
+                            sku: visibleCarItems[0].sku,
+                            name: visibleCarItems[0].name,
+                          });
                         } else {
                           void addCode(trimmed);
                         }
@@ -297,9 +326,11 @@ export function CheckinForm({
             )}
 
             <ul className="divide-y divide-slate-100">
-              {filteredLines.length === 0 ? (
+              {filteredLines.length === 0 && visibleCarItems.length === 0 ? (
                 <li className="px-4 py-6 text-center text-xs text-slate-500">
-                  No items on this checkout match &ldquo;{query}&rdquo;.
+                  {query.trim()
+                    ? `No checkout or car items match “${query}”. Press Enter to look up any item.`
+                    : "No items on this checkout."}
                 </li>
               ) : (
                 filteredLines.map((line) => {
@@ -333,6 +364,51 @@ export function CheckinForm({
               )}
             </ul>
           </div>
+
+          {selectedCarId && (
+            <div className="card overflow-hidden">
+              <div className="border-b border-slate-100 px-4 py-3">
+                <h2 className="text-sm font-semibold text-slate-800">On {selectedCarName}</h2>
+                <p className="text-xs text-slate-500">
+                  Add an item used from this car that was not on the checkout. Used units come off the car first.
+                </p>
+              </div>
+              {visibleCarItems.length === 0 ? (
+                <p className="px-4 py-6 text-center text-xs text-slate-500">
+                  {query.trim()
+                    ? `No remaining items on ${selectedCarName} match “${query}”.`
+                    : `${selectedCarName} has no remaining stock.`}
+                </p>
+              ) : (
+                <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
+                  {visibleCarItems.map((item) => {
+                    const extra = extras.find((row) => row.item_id === item.item_id);
+                    return (
+                      <li key={`${item.location_id}:${item.item_id}`}>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => addExtra({ id: item.item_id, sku: item.sku, name: item.name })}
+                          className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-slate-50 disabled:opacity-60"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-medium text-slate-900">{item.name}</div>
+                            <div className="font-mono text-xs text-slate-500">
+                              {item.sku} · {item.quantity} on {selectedCarName}
+                              {extra ? ` · ${extra.quantity_used} used` : ""}
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">
+                            +1 used
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
       </div>
 
       <div className="min-w-0 space-y-4">
@@ -444,7 +520,7 @@ export function CheckinForm({
                 {cars.map((car) => <option key={car.id} value={car.id}>{car.name}</option>)}
               </select>
               <p className="mt-1 text-xs text-slate-500">
-                Scan or search an item that was used without being on this checkout. Used units come off the car. If the car does not have them, they are taken from the warehouse.
+                Add items used from this car, including stock that was not on the checkout. Used units come off the car. If the car does not have them, they are taken from the warehouse.
               </p>
             </div>
             {extras.length > 0 && (

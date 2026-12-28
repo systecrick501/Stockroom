@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import {
+  carItemsForCheckin,
   checkoutReason,
   checkoutSearchPattern,
   matchCheckoutQuery,
@@ -53,6 +54,26 @@ test("checkout name search matches one item and lists several", () => {
     ["CAB-DP-6FT", "CAB-C6-7FT", "CAB-HDMI"],
   );
   assert.deepEqual(matchCheckoutQuery(" ", items).matches, []);
+});
+
+test("check-in can list remaining items on the car used for the job", () => {
+  const stock = [
+    { location_id: 7, item_id: 1, name: "HDMI Cable", sku: "CAB-HDMI", barcode: "222", quantity: 2 },
+    { location_id: 7, item_id: 2, name: "Patch Cable", sku: "CAB-C6", barcode: "333", quantity: 4 },
+    { location_id: 8, item_id: 2, name: "Patch Cable", sku: "CAB-C6", barcode: "333", quantity: 1 },
+    { location_id: 7, item_id: 3, name: "Empty bin", sku: "EMPTY", barcode: null, quantity: 0 },
+  ];
+  assert.deepEqual(
+    carItemsForCheckin(stock, 7).map((item) => item.sku),
+    ["CAB-HDMI", "CAB-C6"],
+  );
+  assert.deepEqual(
+    carItemsForCheckin(stock, 7, "patch").map((item) => item.item_id),
+    [2],
+  );
+  assert.deepEqual(carItemsForCheckin(stock, 7, "CAB-C6").map((item) => item.sku), ["CAB-C6"]);
+  assert.deepEqual(carItemsForCheckin(stock, null, "patch"), []);
+  assert.deepEqual(carItemsForCheckin(stock, 8).map((item) => item.quantity), [1]);
 });
 
 test("used quantity is the checkout remainder after returns", () => {
