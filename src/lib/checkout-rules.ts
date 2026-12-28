@@ -81,3 +81,18 @@ export function matchCheckoutQuery<T extends NamedItem>(query: string, items: T[
   });
   return { exact: matches.length === 1 ? matches[0] : null, matches };
 }
+
+export type CheckinCarItem = NamedItem & { location_id: number; item_id: number; quantity: number };
+
+/** Remaining stock on the car chosen for this check-in, optionally narrowed by the search box. */
+export function carItemsForCheckin<T extends CheckinCarItem>(
+  stock: T[],
+  carId: number | null,
+  query = "",
+): T[] {
+  if (!carId) return [];
+  const onCar = stock.filter((row) => row.location_id === carId && row.quantity > 0);
+  const trimmed = query.trim();
+  if (!trimmed) return onCar;
+  return matchCheckoutQuery(trimmed, onCar).matches;
+}

@@ -28,6 +28,15 @@ export type CarStockRow = {
   total_quantity: number;
 };
 
+export type CheckinCarStockRow = {
+  location_id: number;
+  item_id: number;
+  sku: string;
+  name: string;
+  barcode: string | null;
+  quantity: number;
+};
+
 export type ItemCarQuantity = { location_id: number; name: string; quantity: number };
 
 export type ItemStockSplit = {
@@ -76,6 +85,18 @@ export async function listCarStock(locationId: number): Promise<CarStockRow[]> {
      where cs.location_id = $1 and cs.quantity > 0 and not i.archived
      order by i.name`,
     [locationId],
+  );
+}
+
+/** Remaining units on every car, so check-in can add items used from the car on that job. */
+export async function listAllCarStock(): Promise<CheckinCarStockRow[]> {
+  return sql<CheckinCarStockRow>(
+    `select cs.location_id, i.id as item_id, i.sku, i.name, i.barcode, cs.quantity
+     from car_stock cs
+     join items i on i.id = cs.item_id
+     join locations l on l.id = cs.location_id
+     where l.kind = 'car' and cs.quantity > 0 and not i.archived
+     order by i.name`,
   );
 }
 

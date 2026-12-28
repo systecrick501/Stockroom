@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { CheckinForm } from "@/components/checkin-form";
 import { Badge, Card, Field, PageHeader, ReadOnlyNotice } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
-import { listCars } from "@/lib/car-stock";
+import { listAllCarStock, listCars } from "@/lib/car-stock";
 import { getCheckoutSession } from "@/lib/checkout";
 import { deviceChoiceLabel } from "@/lib/device-label";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -16,7 +16,7 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
   if (!session) notFound();
   const canEdit = can(viewer, "checkout");
   const open = session.status === "open";
-  const cars = open && canEdit ? await listCars() : [];
+  const [cars, carStock] = open && canEdit ? await Promise.all([listCars(), listAllCarStock()]) : [[], []];
 
   return (
     <>
@@ -67,6 +67,7 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
             sessionId={session.id}
             lines={session.lines}
             cars={cars}
+            carStock={carStock}
             carLocationId={session.car_location_id}
             loaner={
               session.loaner_device_id && session.loaner_asset_tag

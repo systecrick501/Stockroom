@@ -64,7 +64,7 @@ smaller server bundle the Dockerfile copies.
 - **Technician checkout**: Staff and admins start an onsite job or other checkout, then scan a barcode or SKU or type an item name (re-scan adds quantity),
   then process the batch. Stock can come from the warehouse or a car. Stock-out movements stay linked to the open session. On return, unused items are scanned or
   quantities adjusted; check-in writes stock-in movements for returns to the place they came from, records the remainder as used, and closes the
-  session. If a technician used car stock without a checkout, check-in can add those items: used units come off the car, and any shortfall is taken from the warehouse at that moment. Read-only users can view sessions. Checkout stays in Stockroom and never writes to HaloPSA or NinjaOne.
+  session. If a technician used car stock without a checkout, check-in lists the remaining items on that car so they can be added. Used units come off the car, and any shortfall is taken from the warehouse at that moment. Read-only users can view sessions. Checkout stays in Stockroom and never writes to HaloPSA or NinjaOne.
 - **Labels**: QR + Code 128 labels for items and asset tags; Avery 5160 letter sheets or 2.25″×1.25″ label printers.
   Devices assigned to a customer print the **SysTec, LLC logo**, the computer name and the existing asset ID,
   not the customer's name or contact details. The computer name comes from **Computer name (hostname)**,
