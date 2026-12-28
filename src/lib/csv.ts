@@ -44,7 +44,7 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
         category: Number(params.get("category")) || undefined,
         location: Number(params.get("location")) || undefined,
         low: report === "low-stock" || params.get("low") === "1",
-        margin: includeCost && params.get("margin") === "1",
+        margin: params.get("margin") === "1",
         archived: params.get("archived") === "1",
       });
       if (report === "low-stock") {
@@ -75,9 +75,13 @@ export async function buildReport(report: ReportKey, params: URLSearchParams, in
       if (report === "low-stock" && !params.get("cols")) {
         selected.push(["Suggested order", (r) => Math.max(r.reorder_quantity, r.reorder_threshold - r.quantity + 1, 0)]);
       }
-      if (includeCost && !params.get("cols") && report === "stock-levels") {
+      if (!params.get("cols") && (report === "stock-levels" || report === "low-stock")) {
         const target = await getTargetMarkupPercent();
-        selected.push([`Below ${formatMarkupPercent(target)}%`, (r) => (belowTargetMargin(r.unit_cost, r.customer_price, target) ? "yes" : "")]);
+        if (includeCost && report === "stock-levels") {
+          selected.push([`Below ${formatMarkupPercent(target)}%`, (r) => (belowTargetMargin(r.unit_cost, r.customer_price, target) ? "yes" : "")]);
+        } else if (!includeCost) {
+          selected.push(["Below margin", (r) => (belowTargetMargin(r.unit_cost, r.customer_price, target) ? "yes" : "no")]);
+        }
       }
       return toCsv(rows, selected);
     }

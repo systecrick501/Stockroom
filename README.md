@@ -103,7 +103,7 @@ The key can call the same read routes a signed-in user can:
 | Path | What it returns |
 | --- | --- |
 | `GET /api/me` | The key's account id, name, email, and role |
-| `GET /api/items` | Items, including warehouse quantity. `?low=1`, `?q=`, `?category=`, `?location=` |
+| `GET /api/items` | Items, including warehouse quantity. `?low=1`, `?margin=1`, `?q=`, `?category=`, `?location=` |
 | `GET /api/items/:id` | One item plus warehouse and car quantities |
 | `GET /api/low-stock` | Items at or below reorder threshold |
 | `GET /api/cars` and `GET /api/cars/:id` | Cars and stock on a car |
@@ -115,9 +115,14 @@ The key can call the same read routes a signed-in user can:
 | `GET /api/lookup?code=` | Local barcode, SKU, or asset-tag match |
 | `GET /api/export/:report` | CSV reports the signed-in role can already export |
 
-Unit cost is included only when the key's role can manage items, matching the signed-in UI. Responses never
-include password hashes, integration secrets, or API key hashes. Existing write routes stay permission-checked:
-a Read-only key is refused. This change does not add write endpoints for bots.
+Each item includes `customer_price` and a yes/no `below_margin` flag. The flag is true when customer price is
+under the margin alert (default 20% above unit cost). `GET /api/items?margin=1` lists those items. Low-stock
+alerts stay available with `GET /api/low-stock` and `GET /api/items?low=1`.
+
+Unit cost is included only when the key's role can manage items, matching the signed-in UI. Read-only and
+Technician keys never receive unit cost or the margin percent. Responses never include password hashes,
+integration secrets, or API key hashes. Existing write routes stay permission-checked: a Read-only key is
+refused. This change does not add write endpoints for bots.
 
 ## Scanner API lookups
 

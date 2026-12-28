@@ -9,7 +9,7 @@ export const GET = route("view", async ({ params, viewer }) => {
   const id = idParam(params);
   const item = await getItem(id);
   if (!item) throw new ValidationError("Item not found");
-  return { item: publicItem(item, viewer), stock: await getItemStockSplit(id) };
+  return { item: await publicItem(item, viewer), stock: await getItemStockSplit(id) };
 });
 
 export const PATCH = route("manage_items", ({ body, params }) => updateItem(idParam(params), body));

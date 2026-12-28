@@ -10,9 +10,10 @@ export const GET = route("view", async ({ request, viewer }) => {
     category: queryInt(url, "category"),
     location: queryInt(url, "location"),
     low: queryFlag(url, "low"),
+    margin: queryFlag(url, "margin"),
     archived: queryFlag(url, "archived"),
   });
-  return { items: publicItems(items, viewer) };
+  return { items: await publicItems(items, viewer) };
 });
 
 export const POST = route("manage_items", ({ body, viewer }) => createItem(body, viewer));

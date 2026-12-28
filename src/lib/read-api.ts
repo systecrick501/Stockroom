@@ -1,20 +1,62 @@
 import "server-only";
-import { can, type Viewer } from "./auth";
+import { can, type Viewer } from "./request-auth";
+import { belowTargetMargin } from "./margin";
+import { getTargetMarkupPercent } from "./margin-settings";
 import type { ItemRow, MovementRow } from "./queries";
 
 export function canSeeCost(viewer: Viewer): boolean {
   return can(viewer, "manage_items");
 }
 
-export function publicItem(item: ItemRow, viewer: Viewer): ItemRow | Omit<ItemRow, "unit_cost"> {
+export type PublicItem = (ItemRow | Omit<ItemRow, "unit_cost">) & { below_margin: boolean };
+
+type LookupItem = {
+  id: number;
+  sku: string;
+  name: string;
+  quantity: number;
+  reorder_threshold: number;
+  customer_price: number;
+  unit_cost: number;
+  barcode: string | null;
+  location: string | null;
+  warehouse_quantity: number;
+};
+
+function withMarginFlag(item: ItemRow, markupPercent: number): ItemRow & { below_margin: boolean } {
+  return {
+    ...item,
+    below_margin: belowTargetMargin(item.unit_cost, item.customer_price, markupPercent),
+  };
+}
+
+function stripCost<T extends { unit_cost?: number }>(item: T, viewer: Viewer): T | Omit<T, "unit_cost"> {
   if (canSeeCost(viewer)) return item;
   const rest = { ...item };
-  delete (rest as { unit_cost?: number }).unit_cost;
+  delete rest.unit_cost;
   return rest;
 }
 
-export function publicItems(items: ItemRow[], viewer: Viewer) {
-  return items.map((item) => publicItem(item, viewer));
+export async function publicItem(item: ItemRow, viewer: Viewer): Promise<PublicItem> {
+  return stripCost(withMarginFlag(item, await getTargetMarkupPercent()), viewer);
+}
+
+export async function publicItems(items: ItemRow[], viewer: Viewer): Promise<PublicItem[]> {
+  const markup = await getTargetMarkupPercent();
+  return items.map((item) => stripCost(withMarginFlag(item, markup), viewer));
+}
+
+export async function publicLookupItems(items: LookupItem[], viewer: Viewer) {
+  const markup = await getTargetMarkupPercent();
+  return items.map((item) =>
+    stripCost(
+      {
+        ...item,
+        below_margin: belowTargetMargin(item.unit_cost, item.customer_price, markup),
+      },
+      viewer,
+    ),
+  );
 }
 
 export function publicMovement(row: MovementRow, viewer: Viewer): MovementRow {
