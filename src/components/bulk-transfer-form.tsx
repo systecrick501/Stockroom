@@ -1,9 +1,11 @@
 "use client";
 
-import { Minus, Plus, Search, Trash2 } from "lucide-react";
+import { Minus, Plus, Printer, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { restockScanMatches } from "@/lib/car-stock-rules";
 import { api } from "./api";
+import { RestockScanField } from "./restock-scan-field";
 
 type ItemOption = {
   id: number;
@@ -14,25 +16,28 @@ type ItemOption = {
   car_quantities: Record<string, number>;
 };
 type CarOption = { id: number; name: string };
-type PendingLine = { item_id: number; sku: string; name: string; quantity: number };
+type PendingLine = { item_id: number; sku: string; name: string; barcode: string | null; quantity: number };
 
 export function BulkTransferForm({
   mode,
   items,
   cars,
   defaultCarId,
+  initialLines = [],
 }: {
   mode: "restock" | "consolidate";
   items: ItemOption[];
   cars: CarOption[];
   defaultCarId?: number;
+  initialLines?: PendingLine[];
 }) {
   const router = useRouter();
   const restock = mode === "restock";
   const initialCarId = cars.some((row) => row.id === defaultCarId) ? defaultCarId : cars[0]?.id;
   const [carId, setCarId] = useState(String(initialCarId ?? ""));
   const [query, setQuery] = useState("");
-  const [lines, setLines] = useState<PendingLine[]>([]);
+  const [lines, setLines] = useState<PendingLine[]>(initialLines);
+  const [scans, setScans] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -63,13 +68,27 @@ export function BulkTransferForm({
       if (existing) {
         return current.map((line) => (line.item_id === item.id ? { ...line, quantity: line.quantity + 1 } : line));
       }
-      return [...current, { item_id: item.id, sku: item.sku, name: item.name, quantity: 1 }];
+      return [...current, { item_id: item.id, sku: item.sku, name: item.name, barcode: item.barcode, quantity: 1 }];
     });
   }
 
   function setQuantity(itemId: number, quantity: number) {
     const next = Number.isInteger(quantity) && quantity > 0 ? quantity : 1;
     setLines((current) => current.map((line) => (line.item_id === itemId ? { ...line, quantity: next } : line)));
+  }
+
+  function confirmCode(code: string) {
+    setError(null);
+    const remaining = lines.filter((line) => !scans[line.item_id]);
+    const match = remaining.find((line) => restockScanMatches(code, { id: line.item_id, sku: line.sku, barcode: line.barcode }));
+    if (!match) {
+      const already = lines.find((line) => restockScanMatches(code, { id: line.item_id, sku: line.sku, barcode: line.barcode }));
+      setError(already ? `${already.name} is already confirmed.` : "That scan is not on this restock list.");
+      setStatus(null);
+      return;
+    }
+    setScans((current) => ({ ...current, [match.item_id]: code.trim() }));
+    setStatus(`Confirmed ${match.name}`);
   }
 
   async function submit() {
@@ -84,9 +103,11 @@ export function BulkTransferForm({
           car_location_id: Number(carId),
           direction: restock ? "to_car" : "to_warehouse",
           lines: lines.map((line) => ({ item_id: line.item_id, quantity: line.quantity })),
+          ...(restock ? { scans: lines.map((line) => ({ item_id: line.item_id, code: scans[line.item_id] })) } : {}),
         },
       );
       setLines([]);
+      setScans({});
       setStatus(
         restock
           ? `Restocked ${result.car_name} with ${result.units} unit${result.units === 1 ? "" : "s"} across ${result.lines.length} item${result.lines.length === 1 ? "" : "s"}. Total on-hand is unchanged.`
@@ -121,6 +142,7 @@ export function BulkTransferForm({
             onChange={(e) => {
               setCarId(e.target.value);
               setLines([]);
+              setScans({});
               setError(null);
               setStatus(null);
             }}
@@ -203,17 +225,29 @@ export function BulkTransferForm({
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
         {status && !error && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{status}</p>}
         <div className="card overflow-hidden">
-          <div className="border-b border-slate-100 px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-slate-800">
-              {restock ? "Restock list" : "Consolidate list"}
-              {lines.length > 0 ? ` (${lines.length})` : ""}
-            </h2>
-            <p className="text-xs text-slate-500">
-              {restock
-                ? "Each line moves warehouse units onto this car. Nothing is recorded as used. If any line is short, the whole save is refused."
-                : "Each line moves units from this car back to the warehouse. If any line is short, the whole save is refused."}
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-800">
+                {restock ? "Restock list" : "Consolidate list"}
+                {lines.length > 0 ? ` (${lines.length})` : ""}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {restock
+                  ? "Each line moves warehouse units onto this car. Scan each item barcode before saving. Nothing is recorded as used. If any line is short, the whole save is refused."
+                  : "Each line moves units from this car back to the warehouse. If any line is short, the whole save is refused."}
+              </p>
+            </div>
+            {restock && lines.length > 0 && (
+              <button type="button" className="btn-secondary no-print" onClick={() => window.print()}>
+                <Printer className="h-4 w-4" /> Print list
+              </button>
+            )}
           </div>
+          {restock && lines.length > 0 && (
+            <div className="print-only px-5 pt-4">
+              <h1 className="text-xl font-semibold">Restock list · {car?.name ?? "Car"}</h1>
+            </div>
+          )}
           {lines.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-slate-500">Add items and quantities, then save once.</p>
           ) : (
@@ -230,6 +264,11 @@ export function BulkTransferForm({
                       </div>
                       {line.quantity > available && (
                         <div className="text-xs text-rose-600">More than available — the save will be refused.</div>
+                      )}
+                      {restock && (
+                        <div className={`text-xs ${scans[line.item_id] ? "text-emerald-700" : "text-amber-700"}`}>
+                          {scans[line.item_id] ? "Barcode confirmed" : "Scan barcode before saving"}
+                        </div>
                       )}
                     </div>
                     <div className="flex items-center gap-1">
@@ -264,7 +303,14 @@ export function BulkTransferForm({
                       type="button"
                       className="btn-ghost px-2 text-slate-400 hover:text-rose-600"
                       aria-label={`Remove ${line.name}`}
-                      onClick={() => setLines((current) => current.filter((row) => row.item_id !== line.item_id))}
+                      onClick={() => {
+                        setLines((current) => current.filter((row) => row.item_id !== line.item_id));
+                        setScans((current) => {
+                          const next = { ...current };
+                          delete next[line.item_id];
+                          return next;
+                        });
+                      }}
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -279,10 +325,18 @@ export function BulkTransferForm({
                 One or more lines exceed what is available. Saving will be refused and nothing will move.
               </p>
             )}
+            {restock && lines.length > 0 && (
+              <div className="no-print mb-3">
+                <RestockScanField
+                  onCode={confirmCode}
+                  disabled={saving || lines.every((line) => scans[line.item_id])}
+                />
+              </div>
+            )}
             <button
               type="button"
               className="btn-primary w-full justify-center"
-              disabled={saving || !carId || lines.length === 0}
+              disabled={saving || !carId || lines.length === 0 || (restock && lines.some((line) => !scans[line.item_id]))}
               onClick={() => void submit()}
             >
               {saving ? "Saving…" : restock ? "Restock car" : "Consolidate stock"}

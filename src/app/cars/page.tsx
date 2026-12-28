@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { TransferForm } from "@/components/transfer-form";
-import { Card, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { listCars } from "@/lib/car-stock";
 import { sql } from "@/lib/db";
@@ -41,7 +41,10 @@ export default async function CarsPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               {cars.map((car) => (
                 <Link key={car.id} href={`/cars/${car.id}`} className="card block p-5 hover:border-indigo-300">
-                  <div className="text-lg font-semibold text-slate-900">{car.name}</div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-lg font-semibold text-slate-900">{car.name}</div>
+                    {car.low_count > 0 && <Badge tone="amber">Low stock</Badge>}
+                  </div>
                   <div className="mt-1 text-sm text-slate-500">{car.description || "Car stock location"}</div>
                   <div className="mt-4 flex gap-6 text-sm">
                     <div>
@@ -52,7 +55,16 @@ export default async function CarsPage() {
                       <div className="text-xs text-slate-500">Units</div>
                       <div className="text-xl font-semibold tabular-nums">{car.units}</div>
                     </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Alert at or below</div>
+                      <div className="text-xl font-semibold tabular-nums">{car.low_stock_threshold}</div>
+                    </div>
                   </div>
+                  {car.low_count > 0 && (
+                    <p className="mt-3 text-xs text-amber-700">
+                      {car.low_count} item{car.low_count === 1 ? "" : "s"} on this car {car.low_count === 1 ? "is" : "are"} at or below the car threshold.
+                    </p>
+                  )}
                 </Link>
               ))}
             </div>

@@ -38,8 +38,8 @@ export default async function SettingsPage() {
     sql<{ id: number; name: string; count: number }>(
       "select c.id, c.name, (select count(*)::int from items i where i.category_id = c.id) as count from categories c order by c.name",
     ),
-    sql<{ id: number; name: string; count: number; location_kind: string }>(
-      `select l.id, l.name, l.kind as location_kind,
+    sql<{ id: number; name: string; count: number; location_kind: string; low_stock_threshold: number }>(
+      `select l.id, l.name, l.kind as location_kind, l.low_stock_threshold,
               (select count(*)::int from items i where i.location_id = l.id) as count
        from locations l order by l.name`,
     ),
