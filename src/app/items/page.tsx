@@ -13,7 +13,7 @@ import {
 } from "@/lib/list-columns";
 import { belowTargetMargin, formatMarkupPercent, markupPercent } from "@/lib/margin";
 import { getTargetMarkupPercent } from "@/lib/margin-settings";
-import { listItems, listOptions, type ItemRow } from "@/lib/queries";
+import { listItems, listOptions, listShelfLocations, type ItemRow } from "@/lib/queries";
 
 type Search = Promise<Record<string, string | undefined>>;
 
@@ -83,7 +83,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Search
   const [items, categories, locations, targetMarkup] = await Promise.all([
     listItems({ ...filter, margin: canSeeCost && filter.margin }),
     listOptions("categories"),
-    listOptions("locations"),
+    listShelfLocations(),
     canSeeCost ? getTargetMarkupPercent() : Promise.resolve(20),
   ]);
   const markupLabel = formatMarkupPercent(targetMarkup);

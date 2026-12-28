@@ -3,7 +3,7 @@ import { can, type Viewer } from "./auth";
 import { lockItemStock } from "./car-stock";
 import { CarStockError, warehouseCountChange } from "./car-stock-rules";
 import { one, sql, transaction } from "./db";
-import { DEVICE_STATUSES, type DeviceStatus } from "./queries";
+import { MANUAL_DEVICE_STATUSES, type DeviceStatus } from "./queries";
 import { belowTargetMargin } from "./margin";
 import { getTargetMarkupPercent } from "./margin-settings";
 import { date, decimal, has, integer, oneOf, text, ValidationError } from "./validate";
@@ -296,7 +296,10 @@ async function requireFreeAssetTag(q: Query, tag: string, exceptId: number | nul
 
 export async function createDevice(body: Body, viewer: Viewer) {
   const f = deviceFields(body);
-  const status = oneOf(body, "status", DEVICE_STATUSES, "Status");
+  if (String(body.status ?? "") === "loaned") {
+    throw new ValidationError("Loan a device with Loan to customer so it can be checked in and returned.");
+  }
+  const status = oneOf(body, "status", MANUAL_DEVICE_STATUSES, "Status");
   const replacesId = integer(body, "replaces_id", { min: 1, label: "Replaces" });
   await optionalRef("customers", f.customer_id);
   return transaction(async (q) => {
@@ -365,7 +368,10 @@ export async function updateDevice(id: number, body: Body, viewer: Viewer) {
     }
 
     if (has(body, "status") && !has(body, "asset_tag")) {
-      const status = oneOf(body, "status", DEVICE_STATUSES, "Status");
+      if (String(body.status ?? "") === "loaned") {
+        throw new ValidationError("Loan a device with Loan to customer so it can be checked in and returned.");
+      }
+      const status = oneOf(body, "status", MANUAL_DEVICE_STATUSES, "Status");
       if (status === current.status) throw new ValidationError("Device already has that status");
       const successorId = status === "retired" ? integer(body, "replaced_by_id", { min: 1, label: "Replaced by" }) : null;
       if (has(body, "replaced_by_id") && status !== "retired") {

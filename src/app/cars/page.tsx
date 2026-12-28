@@ -21,7 +21,7 @@ export default async function CarsPage() {
     <>
       <PageHeader
         title="Cars"
-        description="Each car is one stock location. Transfer units from the warehouse onto a car, or back. A transfer does not change total on-hand."
+        description="Each car is one stock location. Restock several items, or transfer one item from the warehouse onto a car or back. A transfer does not change total on-hand."
         actions={
           canTransfer && (
             <>
