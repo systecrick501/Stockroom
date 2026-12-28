@@ -81,8 +81,51 @@ smaller server bundle the Dockerfile copies.
   and create/manage customer assets, but cannot create or edit stock items. Admins manage roles, passwords
   (in self-hosted Docker mode), and account deactivation on `/accounts`. The preview build is always read-only.
 - **Reports**: stock value by category/location, most used items, stock issued by customer; CSV exports.
+- **Read API**: Admins create per-user API keys in Settings. A Grok bot sends `Authorization: Bearer <key>`.
+  The key uses that account's role. Read-only keys can read inventory and cannot change data. Writes are not
+  part of this API. See **Read API** below.
+
+## Read API
+
+Grok bots and other callers authenticate with a Stockroom API key:
+
+```bash
+curl -H "Authorization: Bearer $STOCKROOM_API_KEY" http://localhost:3000/api/items
+```
+
+Admins create and revoke keys under **Settings → API keys**. Each key belongs to one Stockroom account and
+uses that account's current role. The full key is shown once; Stockroom stores only a SHA-256 hash. A revoked
+key is rejected immediately. Inventory Managers, Technicians, and Read-only users cannot create, list, or
+revoke keys.
+
+The key can call the same read routes a signed-in user can:
+
+| Path | What it returns |
+| --- | --- |
+| `GET /api/me` | The key's account id, name, email, and role |
+| `GET /api/items` | Items, including warehouse quantity. `?low=1`, `?margin=1`, `?q=`, `?category=`, `?location=` |
+| `GET /api/items/:id` | One item plus warehouse and car quantities |
+| `GET /api/low-stock` | Items at or below reorder threshold |
+| `GET /api/cars` and `GET /api/cars/:id` | Cars and stock on a car |
+| `GET /api/locations` and `GET /api/categories` | Stock locations and categories |
+| `GET /api/devices` and `GET /api/devices/:id` | Customer devices, including asset tag and hostname |
+| `GET /api/customers` and `GET /api/customers/:id` | Customers and their devices |
+| `GET /api/checkout` and `GET /api/checkout/:id` | Checkout sessions and lines |
+| `GET /api/movements` and `GET /api/items/:id/movements` | Stock movement history |
+| `GET /api/lookup?code=` | Local barcode, SKU, or asset-tag match |
+| `GET /api/export/:report` | CSV reports the signed-in role can already export |
+
+Each item includes `customer_price` and a yes/no `below_margin` flag. The flag is true when customer price is
+under the margin alert (default 20% above unit cost). `GET /api/items?margin=1` lists those items. Low-stock
+alerts stay available with `GET /api/low-stock` and `GET /api/items?low=1`.
+
+Unit cost is included only when the key's role can manage items, matching the signed-in UI. Read-only and
+Technician keys never receive unit cost or the margin percent. Responses never include password hashes,
+integration secrets, or API key hashes. Existing write routes stay permission-checked: a Read-only key is
+refused. This change does not add write endpoints for bots.
 
 ## Scanner API lookups
+
 
 Camera, USB and typed scans first use `GET /api/lookup?code=…` for local matches only. UPC-A and its
 zero-prefixed EAN-13 are equivalent for barcode matching. The camera stops on a successful decode to let

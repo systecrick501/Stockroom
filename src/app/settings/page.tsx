@@ -1,9 +1,11 @@
 import { CheckCircle2, CircleDashed, PlugZap } from "lucide-react";
 import Link from "next/link";
+import { ApiKeyManager } from "@/components/api-key-manager";
 import { CompanyPicker, IntegrationConnection } from "@/components/integration-connect";
 import { IntegrationActions, MarginAlertForm, NinjaFieldForm, PrefixForm, RoleSelect, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { listAccounts } from "@/lib/accounts";
+import { listApiKeys } from "@/lib/api-keys";
 import { can, pageViewer, ROLE_LABELS } from "@/lib/auth";
 import { credentialStorageReady, savedConnection } from "@/lib/credentials";
 import { one, sql } from "@/lib/db";
@@ -30,6 +32,7 @@ export default async function SettingsPage() {
     isAdmin ? savedConnection("ninja") : null,
     credentialStorageReady(),
   ]);
+  const apiKeys = isAdmin ? await listApiKeys(viewer) : [];
   const [users, categories, locations, prefix, nextTag, runs] = await Promise.all([
     listAccounts(),
     sql<{ id: number; name: string; count: number }>(
@@ -226,6 +229,15 @@ export default async function SettingsPage() {
               </div>
             )}
           </Card>
+
+          {isAdmin && (
+            <Card title="API keys">
+              <ApiKeyManager
+                accounts={users.map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: u.active }))}
+                keys={apiKeys}
+              />
+            </Card>
+          )}
 
           <Card
             title="Accounts & roles"
