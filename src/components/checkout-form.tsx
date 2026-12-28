@@ -4,6 +4,7 @@ import type { IScannerControls } from "@zxing/browser";
 import { Camera, CameraOff, Minus, Plus, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { customerIdAfterChoosingDevice } from "@/lib/checkout-rules";
 import { deviceChoiceLabel } from "@/lib/device-label";
 import { api } from "./api";
 
@@ -323,7 +324,17 @@ export function CheckoutForm({
                 <label className="field-label" htmlFor="checkout-device">
                   {kind === "loan" ? "Customer device being covered (optional)" : "Device"}
                 </label>
-                <select id="checkout-device" className="input" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
+                <select
+                  id="checkout-device"
+                  className="input"
+                  value={deviceId}
+                  onChange={(e) => {
+                    const nextDeviceId = e.target.value;
+                    setDeviceId(nextDeviceId);
+                    const device = devices.find((row) => String(row.id) === nextDeviceId);
+                    setCustomerId((current) => customerIdAfterChoosingDevice(current, device?.customer_id));
+                  }}
+                >
                   <option value="">No device</option>
                   {visibleDevices.map((d) => (
                     <option key={d.id} value={d.id}>{deviceChoiceLabel(d.asset_tag, d.label)}</option>
