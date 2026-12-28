@@ -47,7 +47,7 @@ export function TaxonomyManager({
   canEdit,
 }: {
   kind: "category" | "location";
-  rows: { id: number; name: string; count: number; location_kind?: string }[];
+  rows: { id: number; name: string; count: number; location_kind?: string; low_stock_threshold?: number }[];
   canEdit: boolean;
 }) {
   const router = useRouter();
@@ -75,7 +75,9 @@ export function TaxonomyManager({
             <span className="flex-1 text-sm">
               {r.name}
               {kind === "location" && r.location_kind === "car" && (
-                <span className="ml-2 text-xs text-slate-400">Car</span>
+                <span className="ml-2 text-xs text-slate-400">
+                  Car · alert at or below {r.low_stock_threshold ?? 2}
+                </span>
               )}
             </span>
             <span className="text-xs text-slate-400">{r.count} item{r.count === 1 ? "" : "s"}</span>

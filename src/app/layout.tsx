@@ -4,6 +4,7 @@ import { ChangePasswordForm, FirstAdminSetupForm, SignInForm, SignOutButton } fr
 import { BrandMark } from "@/components/brand";
 import { Nav } from "@/components/nav";
 import { can, countActivePasswordAdmins, currentViewer, isSelfHostedAuth, ROLE_LABELS } from "@/lib/auth";
+import { countLowCars } from "@/lib/car-stock";
 import { one } from "@/lib/db";
 import { APP_NAME, APP_TITLE } from "@/lib/theme";
 import "./globals.css";
@@ -23,14 +24,15 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const activeViewer = viewer?.active ? viewer : null;
   const selfHosted = isSelfHostedAuth();
   const needsSetup = !viewer && selfHosted ? (await countActivePasswordAdmins()) === 0 : false;
-  const [low, openCheckouts] = activeViewer
+  const [low, openCheckouts, lowCars] = activeViewer
     ? await Promise.all([
         one<{ n: number }>(
           "select count(*)::int as n from items where not archived and quantity <= reorder_threshold",
         ),
         one<{ n: number }>("select count(*)::int as n from checkout_sessions where status = 'open'"),
+        countLowCars(),
       ])
-    : [null, null];
+    : [null, null, 0];
 
   return (
     <html lang="en">
@@ -55,6 +57,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <Nav
               user={{ name: activeViewer.name, role: ROLE_LABELS[activeViewer.role] }}
               lowCount={low?.n ?? 0}
+              lowCarCount={lowCars ?? 0}
               openCheckoutCount={openCheckouts?.n ?? 0}
               canCheckout={can(activeViewer, "checkout")}
               canSignOut={activeViewer.authMethod === "session"}

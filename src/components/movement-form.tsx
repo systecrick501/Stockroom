@@ -67,7 +67,7 @@ export function MovementForm({
     setDone(null);
     setMarginNote(null);
     try {
-      const res = await api<{ quantity: number; below_margin?: boolean; unit_cost?: number; customer_price?: number }>(`/api/items/${itemId}/movements`, "POST", {
+      const res = await api<{ quantity: number; warehouse?: number; below_margin?: boolean; unit_cost?: number; customer_price?: number }>(`/api/items/${itemId}/movements`, "POST", {
         movement_type: type,
         quantity,
         reason,
@@ -76,14 +76,15 @@ export function MovementForm({
         device_id: deviceId,
         ...(type === "in" && receiptTotal !== "" ? { receipt_total: receiptTotal } : {}),
       });
-      setDone(`Saved. ${res.quantity} now on hand.`);
+      const warehouseAfter = res.warehouse ?? res.quantity;
+      setDone(type === "adjust" ? `Saved. Warehouse is now ${warehouseAfter}.` : `Saved. ${res.quantity} now on hand.`);
       if (res.below_margin && res.unit_cost != null && res.customer_price != null) {
         setMarginNote(`Customer price is below ${markupLabel}% above the new unit cost of ${formatMoney(res.unit_cost)}. ${formatMoney(minCustomerPrice(res.unit_cost, markupPercent))} would cover the usual margin.`);
       }
       setReason("");
       setReference("");
       setReceiptTotal("");
-      setQuantity(type === "adjust" ? res.quantity : 1);
+      setQuantity(type === "adjust" ? warehouseAfter : 1);
       onDone?.(res.quantity);
       router.refresh();
     } catch (err) {

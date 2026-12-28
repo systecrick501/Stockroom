@@ -1,9 +1,11 @@
 import { CheckCircle2, CircleDashed, PlugZap } from "lucide-react";
 import Link from "next/link";
+import { ApiKeyManager } from "@/components/api-key-manager";
 import { CompanyPicker, IntegrationConnection } from "@/components/integration-connect";
 import { IntegrationActions, MarginAlertForm, NinjaFieldForm, PrefixForm, RoleSelect, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { listAccounts } from "@/lib/accounts";
+import { listApiKeys } from "@/lib/api-keys";
 import { can, pageViewer, ROLE_LABELS } from "@/lib/auth";
 import { credentialStorageReady, savedConnection } from "@/lib/credentials";
 import { one, sql } from "@/lib/db";
@@ -30,13 +32,14 @@ export default async function SettingsPage() {
     isAdmin ? savedConnection("ninja") : null,
     credentialStorageReady(),
   ]);
+  const apiKeys = isAdmin ? await listApiKeys(viewer) : [];
   const [users, categories, locations, prefix, nextTag, runs] = await Promise.all([
     listAccounts(),
     sql<{ id: number; name: string; count: number }>(
       "select c.id, c.name, (select count(*)::int from items i where i.category_id = c.id) as count from categories c order by c.name",
     ),
-    sql<{ id: number; name: string; count: number; location_kind: string }>(
-      `select l.id, l.name, l.kind as location_kind,
+    sql<{ id: number; name: string; count: number; location_kind: string; low_stock_threshold: number }>(
+      `select l.id, l.name, l.kind as location_kind, l.low_stock_threshold,
               (select count(*)::int from items i where i.location_id = l.id) as count
        from locations l order by l.name`,
     ),
@@ -226,6 +229,15 @@ export default async function SettingsPage() {
               </div>
             )}
           </Card>
+
+          {isAdmin && (
+            <Card title="API keys">
+              <ApiKeyManager
+                accounts={users.map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: u.active }))}
+                keys={apiKeys}
+              />
+            </Card>
+          )}
 
           <Card
             title="Accounts & roles"

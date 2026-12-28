@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckinForm } from "@/components/checkin-form";
+import { RestockPanel } from "@/components/restock-panel";
 import { Badge, Card, Field, PageHeader, ReadOnlyNotice } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
-import { listCars } from "@/lib/car-stock";
+import { getCarRestockSuggestion, listAllCarStock, listCars, usedCarQuantities } from "@/lib/car-stock";
 import { getCheckoutSession } from "@/lib/checkout";
 import { deviceChoiceLabel } from "@/lib/device-label";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -16,7 +17,11 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
   if (!session) notFound();
   const canEdit = can(viewer, "checkout");
   const open = session.status === "open";
-  const cars = open && canEdit ? await listCars() : [];
+  const [cars, carStock] = open && canEdit ? await Promise.all([listCars(), listAllCarStock()]) : [[], []];
+  const restock = !open && session.car_location_id
+    ? await getCarRestockSuggestion(session.car_location_id, usedCarQuantities(session.lines, session.car_location_id))
+    : null;
+  const showRestock = Boolean(restock?.used_car_stock && restock.lines.length > 0);
 
   return (
     <>
@@ -67,6 +72,7 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
             sessionId={session.id}
             lines={session.lines}
             cars={cars}
+            carStock={carStock}
             carLocationId={session.car_location_id}
             loaner={
               session.loaner_device_id && session.loaner_asset_tag
@@ -89,6 +95,18 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
           </>
         )
       ) : (
+        <>
+        {showRestock && restock && (
+          <div className="mb-6">
+            <RestockPanel
+              carId={restock.car.id}
+              carName={restock.car.name}
+              threshold={restock.car.low_stock_threshold}
+              lines={restock.lines}
+              canSave={canEdit}
+            />
+          </div>
+        )}
         <Card title="Used vs returned" padded={false}>
           <div className="grid gap-4 border-b border-slate-100 px-5 py-4 sm:grid-cols-3">
             <div>
@@ -106,6 +124,7 @@ export default async function CheckoutSessionPage({ params }: { params: Promise<
           </div>
           <ItemTable lines={session.lines} closed />
         </Card>
+        </>
       )}
     </>
   );

@@ -1,5 +1,5 @@
 import "server-only";
-import { authorize, errorResponse, json, type Permission, type Viewer } from "./auth";
+import { authorize, errorResponse, json, type Permission, type Viewer } from "./request-auth";
 import { HaloError } from "./halo";
 import { IntegrationError } from "./integrations";
 import { MappingError } from "./mapping-rules";
@@ -15,9 +15,9 @@ type Handler = (args: {
 }) => Promise<unknown>;
 
 /** Wraps a JSON route handler with sign-in, permission and same-origin checks plus consistent error responses. */
-export function route(permission: Permission, handler: Handler) {
+export function route(permission: Permission, handler: Handler, opts: { allowApiKey?: boolean } = {}) {
   return async (request: Request, ctx: Ctx): Promise<Response> => {
-    const viewer = await authorize(request, permission);
+    const viewer = await authorize(request, permission, opts);
     if (viewer instanceof Response) return viewer;
     let body: Record<string, unknown> = {};
     if (request.method !== "GET" && request.method !== "HEAD") {
