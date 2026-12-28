@@ -34,12 +34,14 @@ const LINKS = [
 export function Nav({
   user,
   lowCount,
+  lowCarCount = 0,
   openCheckoutCount = 0,
   canCheckout = false,
   canSignOut = false,
 }: {
   user: { name: string; role: string };
   lowCount: number;
+  lowCarCount?: number;
   openCheckoutCount?: number;
   canCheckout?: boolean;
   canSignOut?: boolean;
@@ -70,6 +72,9 @@ export function Nav({
           <span className="flex-1">{label}</span>
           {href === "/items" && lowCount > 0 && (
             <span className="rounded-full bg-amber-400/20 px-1.5 text-xs text-amber-300">{lowCount}</span>
+          )}
+          {href === "/cars" && lowCarCount > 0 && (
+            <span className="rounded-full bg-amber-400/20 px-1.5 text-xs text-amber-300">{lowCarCount}</span>
           )}
           {href === "/checkout" && openCheckoutCount > 0 && (
             <span className="rounded-full bg-amber-400/20 px-1.5 text-xs text-amber-300">{openCheckoutCount}</span>

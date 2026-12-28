@@ -5,8 +5,12 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   bulkTransferShortage,
   carCountChange,
+  carItemIsLow,
   mergeBulkTransferLines,
+  requireRestockScans,
+  restockScanMatches,
   splitUnaccountedUse,
+  suggestedCarRestockQuantity,
   transferReason,
   validateTransferQuantity,
   warehouseCountChange,
@@ -80,7 +84,38 @@ test("checkout lines can take the same SKU from the warehouse and a car", () => 
 test("technicians can check out and transfer; warehouse adjustments stay with managers", () => {
   assert.equal(roleCan("technician", "checkout"), true);
   assert.equal(roleCan("technician", "manage_items"), false);
+  assert.equal(roleCan("technician", "manage_taxonomy"), false);
   assert.equal(roleCan("inventory_manager", "manage_items"), true);
+  assert.equal(roleCan("inventory_manager", "manage_taxonomy"), true);
+});
+
+test("a car uses its own low-stock threshold, not warehouse plus car quantity", () => {
+  assert.equal(carItemIsLow(0, 2), true);
+  assert.equal(carItemIsLow(2, 2), true);
+  assert.equal(carItemIsLow(3, 2), false);
+  const warehouse = 10;
+  const onCar = 0;
+  const itemThreshold = 2;
+  assert.equal(warehouse + onCar <= itemThreshold, false);
+  assert.equal(carItemIsLow(onCar, 2), true);
+  assert.equal(suggestedCarRestockQuantity(0, 2, 3), 3);
+  assert.equal(suggestedCarRestockQuantity(1, 2, 1), 2);
+  assert.equal(suggestedCarRestockQuantity(1, 2, 3, 2), 2);
+  assert.equal(suggestedCarRestockQuantity(1, 2, 3, 0), 0);
+});
+
+test("restock scans match barcode, SKU, or item URL and are required before save", () => {
+  const item = { id: 9, sku: "HDMI-1", barcode: "012345678905" };
+  assert.equal(restockScanMatches("HDMI-1", item), true);
+  assert.equal(restockScanMatches("012345678905", item), true);
+  assert.equal(restockScanMatches("http://localhost:3000/items/9", item), true);
+  assert.equal(restockScanMatches("OTHER", item), false);
+  requireRestockScans([{ item_id: 9 }], [{ item_id: 9, code: "HDMI-1" }], [item]);
+  assert.throws(() => requireRestockScans([{ item_id: 9 }], [], [item]), /Scan each item barcode/);
+  assert.throws(
+    () => requireRestockScans([{ item_id: 9 }], [{ item_id: 9, code: "NOPE" }], [item]),
+    /does not match/,
+  );
 });
 
 test("bulk transfer lines merge the same item and reject an empty save", () => {
@@ -129,10 +164,17 @@ test("existing item quantities stay in the warehouse and car stock starts empty"
   const location = (
     await db.query<{ kind: string }>("insert into locations (name) values ('Shelf A') returning kind")
   ).rows[0];
+  const car = (
+    await db.query<{ kind: string; low_stock_threshold: number }>(
+      "insert into locations (name, kind) values ('Van Threshold', 'car') returning kind, low_stock_threshold",
+    )
+  ).rows[0];
   assert.equal(item.quantity, 12);
   assert.equal(warehouse.warehouse, 12);
   assert.equal(cars.n, 0);
   assert.equal(location.kind, "warehouse");
+  assert.equal(car.kind, "car");
+  assert.equal(car.low_stock_threshold, 2);
   await db.close();
 });
 

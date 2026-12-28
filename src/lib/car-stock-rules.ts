@@ -1,3 +1,5 @@
+import { barcodeVariants, parseStockroomUrl } from "./scan";
+
 export class CarStockError extends Error {}
 
 export type StockSource = number | null;
@@ -101,4 +103,75 @@ export function bulkTransferShortage(
     return `${itemName}: ${placeName} only has ${available} on hand.`;
   }
   return null;
+}
+
+export const DEFAULT_CAR_LOW_STOCK_THRESHOLD = 2;
+
+/** A car item is low when that car's quantity is at or below the car's own threshold. */
+export function carItemIsLow(carQuantity: number, threshold: number): boolean {
+  if (!Number.isInteger(carQuantity) || carQuantity < 0) {
+    throw new CarStockError("Car quantity cannot be negative.");
+  }
+  if (!Number.isInteger(threshold) || threshold < 0) {
+    throw new CarStockError("Car low-stock threshold must be zero or more.");
+  }
+  return carQuantity <= threshold;
+}
+
+/** Units to move so the car is one above its threshold, or the quantity used on the job, whichever is larger. */
+export function suggestedCarRestockQuantity(
+  carQuantity: number,
+  threshold: number,
+  usedOnJob = 0,
+  warehouseQuantity = Number.POSITIVE_INFINITY,
+): number {
+  if (!carItemIsLow(carQuantity, threshold) && usedOnJob <= 0) return 0;
+  const toClearLow = Math.max(0, threshold - carQuantity + 1);
+  const used = Number.isInteger(usedOnJob) && usedOnJob > 0 ? usedOnJob : 0;
+  const needed = Math.max(toClearLow, used, carItemIsLow(carQuantity, threshold) ? 1 : 0);
+  if (!Number.isFinite(warehouseQuantity)) return needed;
+  if (!Number.isInteger(warehouseQuantity) || warehouseQuantity < 0) {
+    throw new CarStockError("Warehouse quantity cannot be negative.");
+  }
+  return Math.min(needed, warehouseQuantity);
+}
+
+export type RestockScanItem = { id: number; sku: string; barcode: string | null };
+
+/** True when a scan matches the item barcode, SKU, equivalent retail code, or Stockroom item URL. */
+export function restockScanMatches(code: string, item: RestockScanItem): boolean {
+  const trimmed = code.trim();
+  if (!trimmed) return false;
+  const url = parseStockroomUrl(trimmed);
+  if (url?.kind === "item") return url.id === item.id;
+  const scanned = new Set(barcodeVariants(trimmed).map((value) => value.toLowerCase()));
+  scanned.add(trimmed.toLowerCase());
+  if (scanned.has(item.sku.toLowerCase())) return true;
+  if (!item.barcode) return false;
+  if (scanned.has(item.barcode.toLowerCase())) return true;
+  return barcodeVariants(item.barcode).some((value) => scanned.has(value.toLowerCase()));
+}
+
+export type RestockScan = { item_id: number; code: string };
+
+/** Restock cannot save until every line has a matching item barcode scan. */
+export function requireRestockScans(
+  lines: { item_id: number }[],
+  scans: RestockScan[],
+  items: RestockScanItem[],
+): void {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const confirmed = new Set<number>();
+  for (const scan of scans) {
+    const item = byId.get(scan.item_id);
+    if (!item) throw new CarStockError("That scan does not match an item on this restock.");
+    if (!restockScanMatches(scan.code, item)) {
+      throw new CarStockError(`Scan does not match ${item.sku}. Scan that item's barcode.`);
+    }
+    confirmed.add(item.id);
+  }
+  const missing = lines.filter((line) => !confirmed.has(line.item_id));
+  if (missing.length > 0) {
+    throw new CarStockError("Scan each item barcode before saving the restock.");
+  }
 }

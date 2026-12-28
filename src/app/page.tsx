@@ -3,13 +3,14 @@ import Link from "next/link";
 import { Badge, Card, EmptyState, PageHeader, Stat, StockBadge } from "@/components/ui";
 import { MovementBadge } from "@/components/movement-badge";
 import { can, pageViewer } from "@/lib/auth";
+import { listLowCars } from "@/lib/car-stock";
 import { listCheckoutSessions } from "@/lib/checkout";
 import { formatMoney, relativeTime, signed, STATUS_LABELS } from "@/lib/format";
 import { dashboardStats, listDevices, listMovements, lowStockItems, movementTrend } from "@/lib/queries";
 
 export default async function DashboardPage() {
   const viewer = await pageViewer();
-  const [stats, low, recent, trend, repairs, warranty, openCheckouts] = await Promise.all([
+  const [stats, low, recent, trend, repairs, warranty, openCheckouts, lowCars] = await Promise.all([
     dashboardStats(),
     lowStockItems(),
     listMovements({ limit: 8 }),
@@ -17,6 +18,7 @@ export default async function DashboardPage() {
     listDevices({ status: "in_repair" }),
     listDevices({ status: "out_for_warranty" }),
     listCheckoutSessions("open"),
+    listLowCars(),
   ]);
   const peak = Math.max(1, ...trend.map((d) => Math.max(d.stock_in, d.stock_out)));
 
@@ -156,7 +158,35 @@ export default async function DashboardPage() {
           )}
         </Card>
 
-        <Card title="Stock flow · last 14 days">
+        <Card
+          padded={false}
+          title="Cars low on stock"
+          actions={<Link href="/cars" className="text-xs font-medium text-indigo-600 hover:underline">View cars</Link>}
+        >
+          {lowCars.length === 0 ? (
+            <EmptyState title="Every car is above its threshold" />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {lowCars.map((car) => (
+                <li key={car.id}>
+                  <Link href={`/cars/${car.id}`} className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50">
+                    <div>
+                      <div className="font-medium text-slate-900">{car.name}</div>
+                      <div className="text-xs text-slate-500">
+                        {car.low_count} item{car.low_count === 1 ? "" : "s"} at or below {car.low_stock_threshold}
+                      </div>
+                    </div>
+                    <Badge tone="amber">Low stock</Badge>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <Card title="Stock flow · last 14 days" className="lg:col-span-2">
           <div className="flex h-40 items-end gap-1.5">
             {trend.map((d) => (
               <div key={d.day} className="group relative flex flex-1 flex-col justify-end gap-0.5" title={`${d.day}: +${d.stock_in} / −${d.stock_out}`}>
