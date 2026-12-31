@@ -2,7 +2,7 @@ import { CheckCircle2, CircleDashed, PlugZap } from "lucide-react";
 import Link from "next/link";
 import { ApiKeyManager } from "@/components/api-key-manager";
 import { CompanyPicker, IntegrationConnection } from "@/components/integration-connect";
-import { IntegrationActions, MarginAlertForm, NinjaFieldForm, PrefixForm, RoleSelect, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
+import { IntegrationActions, MarginAlertForm, NinjaFieldForm, PrefixForm, SupportContactForm, TaxonomyManager } from "@/components/settings-forms";
 import { Badge, Card, PageHeader } from "@/components/ui";
 import { listAccounts } from "@/lib/accounts";
 import { listApiKeys } from "@/lib/api-keys";
@@ -245,7 +245,7 @@ export default async function SettingsPage() {
             actions={isAdmin && <Link href="/accounts" className="text-xs font-medium text-indigo-600 hover:underline">Manage accounts</Link>}
           >
             <p className="px-5 pt-4 text-sm text-slate-500">
-              People sign in with Grok Build. Admins can pre-assign roles by email or deactivate accounts on the Accounts page.
+              People sign in with Grok Build. Admins change roles, pre-assign roles by email, or deactivate accounts on the Accounts page.
             </p>
             <table className="data-table mt-3">
               <thead><tr><th>Account</th><th>Last seen</th><th>Role</th></tr></thead>
@@ -261,7 +261,7 @@ export default async function SettingsPage() {
                       <div className="text-xs text-slate-500">{u.email || (u.kind === "key" ? "API key" : "")}</div>
                     </td>
                     <td className="text-slate-500">{relativeTime(u.last_seen_at)}</td>
-                    <td>{isAdmin ? <RoleSelect userId={u.id} role={u.role} /> : <Badge>{ROLE_LABELS[u.role]}</Badge>}</td>
+                    <td><Badge>{ROLE_LABELS[u.role]}</Badge></td>
                   </tr>
                 ))}
               </tbody>

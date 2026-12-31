@@ -2,11 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CarCountForm } from "@/components/car-count-form";
 import { CarThresholdForm } from "@/components/car-threshold-form";
-import { TransferForm } from "@/components/transfer-form";
 import { Badge, Card, EmptyState, PageHeader, StockBadge } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
-import { getCar, listCarLowStock, listCarStock, listCars } from "@/lib/car-stock";
-import { sql } from "@/lib/db";
+import { getCar, listCarLowStock, listCarStock } from "@/lib/car-stock";
 
 export default async function CarPage({ params }: { params: Promise<{ id: string }> }) {
   const viewer = await pageViewer();
@@ -18,18 +16,6 @@ export default async function CarPage({ params }: { params: Promise<{ id: string
   const canTransfer = can(viewer, "checkout");
   const canCount = can(viewer, "manage_items");
   const canSetThreshold = can(viewer, "manage_taxonomy");
-  const [cars, items] = await Promise.all([
-    listCars(),
-    canTransfer
-      ? sql<{ id: number; sku: string; name: string; warehouse_quantity: number; car_quantity: number }>(
-          `select i.id, i.sku, i.name,
-                  (i.quantity - coalesce((select sum(cs.quantity) from car_stock cs where cs.item_id = i.id), 0))::int as warehouse_quantity,
-                  coalesce((select cs.quantity from car_stock cs where cs.item_id = i.id and cs.location_id = $1), 0)::int as car_quantity
-           from items i where not i.archived order by i.name`,
-          [id],
-        )
-      : Promise.resolve([]),
-  ]);
 
   return (
     <>
@@ -41,7 +27,7 @@ export default async function CarPage({ params }: { params: Promise<{ id: string
             {car.low_count > 0 && <Badge tone="amber">Low stock</Badge>}
           </span>
         }
-        description={car.description || "Stock on this car. Transfers move units between the warehouse and this car."}
+        description={car.description || "Stock on this car. Restock several items, or transfer one item from Cars."}
         actions={
           canTransfer && (
             <>
@@ -91,89 +77,78 @@ export default async function CarPage({ params }: { params: Promise<{ id: string
           </ul>
         </Card>
       )}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="min-w-0 lg:col-span-2">
-          <Card title="Stock on this car" padded={false}>
-            {stock.length === 0 ? (
-              <EmptyState title="This car has no stock yet">Transfer units from the warehouse to stock it.</EmptyState>
-            ) : (
-              <>
-                <ul className="divide-y divide-slate-100 md:hidden">
+      <Card title="Stock on this car" padded={false}>
+        {stock.length === 0 ? (
+          <EmptyState title="This car has no stock yet">Restock this car, or transfer one item from Cars.</EmptyState>
+        ) : (
+          <>
+            <ul className="divide-y divide-slate-100 md:hidden">
+              {stock.map((row) => (
+                <li key={row.item_id} className="space-y-3 px-4 py-4">
+                  <div>
+                    <Link href={`/items/${row.item_id}`} className="font-medium hover:text-indigo-600">{row.name}</Link>
+                    <div className="font-mono text-xs text-slate-500">{row.sku}</div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-sm">
+                    <div>
+                      <div className="text-xs text-slate-500">On car</div>
+                      <div className="font-semibold tabular-nums">{row.quantity}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Warehouse</div>
+                      <div className="tabular-nums">{row.warehouse_quantity}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Total</div>
+                      <div className="tabular-nums">{row.total_quantity}</div>
+                    </div>
+                  </div>
+                  {canCount && (
+                    <CarCountForm
+                      carId={car.id}
+                      itemId={row.item_id}
+                      itemName={row.name}
+                      recorded={row.quantity}
+                      idPrefix="count-mobile"
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>On car</th>
+                    <th>Warehouse</th>
+                    <th>Total</th>
+                    {canCount && <th>Count</th>}
+                  </tr>
+                </thead>
+                <tbody>
                   {stock.map((row) => (
-                    <li key={row.item_id} className="space-y-3 px-4 py-4">
-                      <div>
+                    <tr key={row.item_id}>
+                      <td>
                         <Link href={`/items/${row.item_id}`} className="font-medium hover:text-indigo-600">{row.name}</Link>
                         <div className="font-mono text-xs text-slate-500">{row.sku}</div>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 text-sm">
-                        <div>
-                          <div className="text-xs text-slate-500">On car</div>
-                          <div className="font-semibold tabular-nums">{row.quantity}</div>
-                        </div>
-                        <div>
-                          <div className="text-xs text-slate-500">Warehouse</div>
-                          <div className="tabular-nums">{row.warehouse_quantity}</div>
-                        </div>
-                        <div>
-                          <div className="text-xs text-slate-500">Total</div>
-                          <div className="tabular-nums">{row.total_quantity}</div>
-                        </div>
-                      </div>
+                      </td>
+                      <td className="tabular-nums font-semibold">{row.quantity}</td>
+                      <td className="tabular-nums">{row.warehouse_quantity}</td>
+                      <td className="tabular-nums">{row.total_quantity}</td>
                       {canCount && (
-                        <CarCountForm
-                          carId={car.id}
-                          itemId={row.item_id}
-                          itemName={row.name}
-                          recorded={row.quantity}
-                          idPrefix="count-mobile"
-                        />
+                        <td>
+                          <CarCountForm carId={car.id} itemId={row.item_id} itemName={row.name} recorded={row.quantity} />
+                        </td>
                       )}
-                    </li>
+                    </tr>
                   ))}
-                </ul>
-                <div className="hidden overflow-x-auto md:block">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Item</th>
-                        <th>On car</th>
-                        <th>Warehouse</th>
-                        <th>Total</th>
-                        {canCount && <th>Count</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {stock.map((row) => (
-                        <tr key={row.item_id}>
-                          <td>
-                            <Link href={`/items/${row.item_id}`} className="font-medium hover:text-indigo-600">{row.name}</Link>
-                            <div className="font-mono text-xs text-slate-500">{row.sku}</div>
-                          </td>
-                          <td className="tabular-nums font-semibold">{row.quantity}</td>
-                          <td className="tabular-nums">{row.warehouse_quantity}</td>
-                          <td className="tabular-nums">{row.total_quantity}</td>
-                          {canCount && (
-                            <td>
-                              <CarCountForm carId={car.id} itemId={row.item_id} itemName={row.name} recorded={row.quantity} />
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </Card>
-        </div>
-        {canTransfer && (
-          <div className="min-w-0">
-            <Card title="Transfer stock">
-              <TransferForm items={items} cars={cars} defaultCarId={car.id} />
-            </Card>
-          </div>
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
-      </div>
+      </Card>
     </>
   );
 }
