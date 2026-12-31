@@ -102,6 +102,8 @@ export type ReplacementCandidate = {
 
 export type DeviceStatus = "active" | "in_repair" | "out_for_warranty" | "in_stock" | "loaned" | "retired";
 export const DEVICE_STATUSES: DeviceStatus[] = ["active", "in_repair", "out_for_warranty", "in_stock", "loaned", "retired"];
+/** Statuses a person can set by hand. A loan goes through checkout and check-in. */
+export const MANUAL_DEVICE_STATUSES: DeviceStatus[] = DEVICE_STATUSES.filter((status) => status !== "loaned");
 
 export type Option = { id: number; name: string };
 
@@ -215,6 +217,11 @@ export async function listMovements(filter: MovementFilter = {}): Promise<Moveme
 
 export async function listOptions(table: "categories" | "locations"): Promise<Option[]> {
   return sql<Option>(`select id, name from ${table} order by name`);
+}
+
+/** Shelf labels for the Items location filter. Cars are stock locations, not catalog shelves. */
+export async function listShelfLocations(): Promise<Option[]> {
+  return sql<Option>(`select id, name from locations where kind <> 'car' order by name`);
 }
 
 export async function listCustomers(q?: string): Promise<CustomerRow[]> {

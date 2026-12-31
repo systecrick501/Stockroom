@@ -11,7 +11,6 @@ const STATUSES = [
   { value: "in_repair", label: "In repair" },
   { value: "out_for_warranty", label: "Out for warranty" },
   { value: "in_stock", label: "In stock" },
-  { value: "loaned", label: "Loaned" },
   { value: "retired", label: "Retired" },
 ];
 

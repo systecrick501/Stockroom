@@ -4,7 +4,6 @@ import { ArchiveButton } from "@/components/archive-button";
 import { DeleteItemButton } from "@/components/delete-item-button";
 import { MovementForm } from "@/components/movement-form";
 import { MovementTable } from "@/components/movement-table";
-import { TransferForm } from "@/components/transfer-form";
 import { Badge, Card, Field, PageHeader, StockBadge } from "@/components/ui";
 import { can, pageViewer } from "@/lib/auth";
 import { sql } from "@/lib/db";
@@ -12,7 +11,7 @@ import { formatMoney } from "@/lib/format";
 import { belowTargetMargin, formatMarkupPercent, markupPercent, minCustomerPrice } from "@/lib/margin";
 import { getTargetMarkupPercent } from "@/lib/margin-settings";
 import { assetTagOrderSql } from "@/lib/asset-tag-order";
-import { getItemStockSplit, listCars } from "@/lib/car-stock";
+import { getItemStockSplit } from "@/lib/car-stock";
 import { getItem, listMovements } from "@/lib/queries";
 
 export default async function ItemPage({ params }: { params: Promise<{ id: string }> }) {
@@ -23,7 +22,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
   if (!item) notFound();
   const canEdit = can(viewer, "manage_items");
   const canSeeCost = canEdit;
-  const [movements, customers, devices, targetMarkup, split, cars] = await Promise.all([
+  const [movements, customers, devices, targetMarkup, split] = await Promise.all([
     listMovements({ itemId: id, limit: 200 }),
     canEdit ? sql<{ id: number; name: string }>("select id, name from customers order by name") : [],
     canEdit
@@ -34,7 +33,6 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
       : [],
     canSeeCost ? getTargetMarkupPercent() : Promise.resolve(20),
     getItemStockSplit(id),
-    listCars(),
   ]);
   const warehouseQty = split?.warehouse ?? item.warehouse_quantity;
   const markupLabel = formatMarkupPercent(targetMarkup);
@@ -123,16 +121,6 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         </div>
 
         <div className="min-w-0 space-y-6">
-          {can(viewer, "checkout") && !item.archived && (
-            <Card title="Transfer stock">
-              <TransferForm
-                items={[{ id: item.id, sku: item.sku, name: item.name, warehouse_quantity: warehouseQty }]}
-                cars={cars}
-                defaultItemId={item.id}
-                lockItem
-              />
-            </Card>
-          )}
           {canEdit && !item.archived ? (
             <Card title="Record warehouse movement" className="lg:sticky lg:top-6">
               <MovementForm itemId={item.id} onHand={warehouseQty} unitCost={item.unit_cost} customerPrice={item.customer_price} customers={customers} devices={devices} markupPercent={targetMarkup} compact />
@@ -143,7 +131,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
                 {item.archived
                   ? "Restore this item to record movements."
                   : can(viewer, "checkout")
-                    ? "Use Checkout to take stock for a job, or transfer stock to a car. Direct warehouse adjustments require Inventory Manager or Admin."
+                    ? "Use Checkout to take stock for a job, or transfer stock from Cars. Direct warehouse adjustments require Inventory Manager or Admin."
                     : "You have read-only access."}
               </p>
             </Card>

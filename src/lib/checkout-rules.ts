@@ -14,6 +14,19 @@ export function checkoutReason(kind: CheckoutKind, reason: string, customerName?
   return customerName ? `Onsite job · ${customerName}` : "Onsite job";
 }
 
+/**
+ * Choosing a device fills a blank checkout customer with that device's company.
+ * A customer the person already picked stays put. Devices with no company, including Our stock, leave the customer blank.
+ */
+export function customerIdAfterChoosingDevice(
+  currentCustomerId: string,
+  deviceCustomerId: number | null | undefined,
+): string {
+  if (currentCustomerId) return currentCustomerId;
+  if (deviceCustomerId) return String(deviceCustomerId);
+  return "";
+}
+
 export function mergeCheckoutLines(
   lines: CheckoutLineInput[],
   options: { allowEmpty?: boolean } = {},
