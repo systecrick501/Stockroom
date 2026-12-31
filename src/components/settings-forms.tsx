@@ -3,43 +3,8 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ROLE_LABELS, ROLES } from "@/lib/roles";
 import type { SupportContact } from "@/lib/labels";
 import { api, formValues } from "./api";
-
-export function RoleSelect({ userId, role, disabled }: { userId: number; role: string; disabled?: boolean }) {
-  const router = useRouter();
-  const [value, setValue] = useState(role);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <div>
-      <select
-        aria-label="Role"
-        className="input w-44 py-1.5"
-        value={value}
-        disabled={disabled}
-        onChange={async (e) => {
-          const next = e.target.value;
-          const prev = value;
-          setValue(next);
-          setError(null);
-          try {
-            await api(`/api/users/${userId}`, "PATCH", { role: next });
-            router.refresh();
-          } catch (err) {
-            setValue(prev);
-            setError((err as Error).message);
-          }
-        }}
-      >
-        {ROLES.map((r) => (
-          <option key={r} value={r}>{ROLE_LABELS[r]}</option>
-        ))}
-      </select>
-      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
-    </div>
-  );
-}
 
 export function TaxonomyManager({
   kind,

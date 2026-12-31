@@ -6,6 +6,7 @@ import {
   carItemsForCheckin,
   checkoutReason,
   checkoutSearchPattern,
+  customerIdAfterChoosingDevice,
   matchCheckoutQuery,
   mergeCheckoutLines,
   usedQuantity,
@@ -74,6 +75,14 @@ test("check-in can list remaining items on the car used for the job", () => {
   assert.deepEqual(carItemsForCheckin(stock, 7, "CAB-C6").map((item) => item.sku), ["CAB-C6"]);
   assert.deepEqual(carItemsForCheckin(stock, null, "patch"), []);
   assert.deepEqual(carItemsForCheckin(stock, 8).map((item) => item.quantity), [1]);
+});
+
+test("choosing a customer device fills a blank checkout customer", () => {
+  assert.equal(customerIdAfterChoosingDevice("", 12), "12");
+  assert.equal(customerIdAfterChoosingDevice("7", 12), "7");
+  assert.equal(customerIdAfterChoosingDevice("", null), "");
+  assert.equal(customerIdAfterChoosingDevice("", undefined), "");
+  assert.equal(customerIdAfterChoosingDevice("7", null), "7");
 });
 
 test("used quantity is the checkout remainder after returns", () => {
